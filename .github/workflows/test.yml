@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # The .tsx tests render through nsh's linux backend, which links GTK 4
       # and WebKitGTK 6.0 even when nothing is drawn.
