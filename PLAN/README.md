@@ -19,6 +19,13 @@
 | [04](./04-retry.md) | 一次 429 / 5xx / 断流就整轮报废 | 请求级失败，重试不改变循环语义 | ~25 行 + 2 测试 | todo |
 | [05](./05-ux.md) | 会话只能载入最近一个、中途不落盘、没有用量 | 体验项，可以随时插队 | 分散 | todo |
 
+## 调研产物（不是待办）
+
+- [06-pi-vs-dsh-tool-map.md](./06-pi-vs-dsh-tool-map.md) — pi coding-agent 的工具清单逐项对照到
+  deepseek-harness 的 cordis 插件包；含 sdk-minimal 实际装载了哪些行、以及仍然对不上的三处缺口。
+- [07-dsh-package-index.md](./07-dsh-package-index.md) — deepseek-harness `packages/` 的按组包索引，
+  用来给"要补什么"找落点。
+
 ## 约定
 
 - 先 `nsh test` 全绿，再 `nsh check` 类型检查，两项都过才算完成。
