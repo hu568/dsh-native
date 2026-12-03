@@ -124,7 +124,9 @@ tests/                   纯逻辑单测 + 一个真模型的端到端
 模型想看深一层就再调一次，比自造的 `depth` 参数更简单。
 
 pi 的 `powershell`（本仓库只跑 Linux，`nsh.json` 也只授权 `/bin/bash`）与三个内置扩展
-（`codemode`、`tool_search`、`mcp_*`）没有对等实现，原因见 [`PLAN/06`](./PLAN/06-pi-vs-dsh-tool-map.md) 的 §8。
+（`codemode`、`tool_search`、`mcp_*`）没有对等实现：`powershell` 与 `codemode` 是平台和
+运行时不提供（打包运行时禁掉了 `new Function` / `eval`），`tool_search` 与 `mcp_*` 则与
+“构建期写死工具集、无动态加载”直接冲突。
 
 **循环的不变量**（由 `tests/loop.test.ts` 钉住）：
 
@@ -164,12 +166,16 @@ CI 在 `ubuntu-24.04` 上跑同样的 `nsh check` + `nsh test`（见
 `curl -fsSL https://nsh.dev/install.sh | sh`；`.tsx` 用例即使不画窗口也要 GTK 4 与
 WebKitGTK 6.0，所以 runner 上先装 `libgtk-4-1 libwebkitgtk-6.0-4`。
 
-## 计划
+## 已知边界
 
-还没做的事在 [`PLAN/`](./PLAN/README.md)：中断不住的 bash、`read` 的每行裁剪、
-工具并发、请求级重试、会话选择器。每份文件自带现状、改法与验收标准，做完把状态改成 `done`。
+一开始列的五项都做完了：可中断的 bash、`read` 的按行裁剪、同轮工具并发、请求级重试、
+会话选择器。仍然不做的是前面“它不是什么”里那几条——它们不是待办，是边界：
 
-`PLAN/06`（pi 工具清单逐项对照）与 `PLAN/07`（deepseek-harness 包索引）是调研产物，不是待办。
+- 插件化、动态加载：工具集是 `src/tools/index.ts` 的一张数组。
+- `powershell`：本仓库只跑 Linux，`nsh.json` 只授权 `/bin/bash`。
+- `codemode`：打包运行时禁掉了 `new Function` / `eval`。
+- `mcp_*`、`tool_search`：都要运行时发现工具，与写死的注册表冲突。
+- 图片输入、compaction 摘要：`trimHistory` 只丢最老的消息；要摘要就在那一处加一次请求。
 
 ## 与原版 sdk-minimal 的差异
 
@@ -179,8 +185,8 @@ WebKitGTK 6.0，所以 runner 上先装 `libgtk-4-1 libwebkitgtk-6.0-4`。
   真要压缩，在 `agent.ts` 的 `trimHistory` 里加一次摘要请求即可，位置就那一处。
 - **没有文件锁、没有 PTY、没有动态 import。** nsh 没有这些；等价做法见上表。
 - **没有 `powershell`、没有 `codemode`、没有 `tool_search`。** 前两个是平台与运行时不提供
-  （只授权 `/bin/bash`；打包运行时禁掉了 `new Function` / `eval`），第三个与"构建期写死工具集"
-  冲突。逐条原因与证据在 `PLAN/06` 的 §8。
+  （只授权 `/bin/bash`；打包运行时禁掉了 `new Function` / `eval`），第三个与“构建期写死工具集”
+  冲突。
 
 ## 许可
 
