@@ -1,25 +1,37 @@
 /**
  * The chat-completions client: one request, streamed, turned into a
- * `ChatResult`. Retries and history are the loop's business, not its own.
+ * `ChatResult`. History is the loop's business; request-level retries
+ * (429 / 5xx / a broken connection) live here.
  */
 
 import { config } from "./config";
 import type { ChatResult, Message, StreamEvent, ToolCall, ToolSpec } from "./model";
-import { SseParser, parseDelta } from "./sse";
+import { SseParser, parseDelta, parseUsage } from "./sse";
 
 export interface Transport {
   /** POSTs `url` and resolves with the body as a stream of decoded text. */
   stream(url: string, headers: Record<string, string>, body: string, signal?: AbortSignal): Promise<AsyncIterable<string>>;
 }
 
+/** An `Error` carrying the HTTP status, so a retry can tell 5xx from 401. */
+function httpError(status: number, statusText: string, text: string): Error {
+  const err = new Error(`${status} ${statusText}: ${text.slice(0, 2000)}`);
+  (err as Error & { status?: number }).status = status;
+  return err;
+}
+
+/** The stream closed without its `[DONE]`: a dropped connection, not a bad request. */
+function eofError(): Error {
+  const err = new Error("stream ended before [DONE]");
+  (err as Error & { code?: string }).code = "EOF";
+  return err;
+}
+
 /** The real transport: `fetch`, and its body read chunk by chunk. */
 export const fetchTransport: Transport = {
   async stream(url, headers, body, signal) {
     const res = await fetch(url, { method: "POST", headers, body, signal });
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`${res.status} ${res.statusText}: ${text.slice(0, 2000)}`);
-    }
+    if (!res.ok) throw httpError(res.status, res.statusText, await res.text());
     const reader = res.body?.getReader();
     return {
       async *[Symbol.asyncIterator]() {
@@ -44,8 +56,12 @@ export async function readStream(
   const parser = new SseParser();
   const calls = new Map<number, ToolCall>();
   let content = "";
+  let usage: ChatResult["usage"];
   const take = (payloads: string[]): void => {
     for (const payload of payloads) {
+      // Usage arrives in its own chunk, whose `choices` is empty.
+      const counted = parseUsage(payload);
+      if (counted !== null) usage = counted;
       const delta = parseDelta(payload);
       if (delta === null) continue;
       if (delta.content.length > 0) {
@@ -66,9 +82,10 @@ export async function readStream(
   };
   for await (const chunk of chunks) take(parser.push(chunk));
   take(parser.flush());
+  if (!parser.done) throw eofError();
   const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, call]) => call);
   for (const call of toolCalls) onEvent({ type: "tool", call });
-  return { content, toolCalls };
+  return { content, toolCalls, usage };
 }
 
 /** The request body the endpoint takes. */
@@ -79,12 +96,51 @@ export function requestBody(messages: Message[], tools: ToolSpec[]): string {
     tools: tools.length > 0 ? tools : undefined,
     tool_choice: tools.length > 0 ? "auto" : undefined,
     stream: true,
+    stream_options: { include_usage: true },
     max_tokens: config.maxTokens,
     temperature: config.temperature,
   });
 }
 
-/** Asks the model once about `messages`, reporting text and calls as they arrive. */
+/** Whether a failed attempt is worth repeating: the endpoint's trouble, not ours. */
+export function retryable(err: unknown): boolean {
+  const status = typeof err === "object" && err !== null ? (err as { status?: unknown }).status : undefined;
+  if (typeof status === "number") return status === 429 || status >= 500;
+  const code = typeof err === "object" && err !== null ? (err as { code?: unknown }).code : undefined;
+  if (code === "EOF") return true;
+  if (err instanceof Error) {
+    if (err.name === "AbortError") return false;
+    return /fetch failed|network|terminated|socket hang up|ECONNRESET|ETIMEDOUT|ENOTFOUND/i.test(err.message);
+  }
+  return false;
+}
+
+/** Waits `ms`, giving up early when `signal` aborts. */
+function sleepMs(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortedError());
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortedError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort);
+  });
+}
+
+function abortedError(): Error {
+  const err = new Error("aborted");
+  err.name = "AbortError";
+  return err;
+}
+
+/** Asks the model once, retrying request-level failures up to `config.retryLimit` times. */
 export async function chat(
   messages: Message[],
   tools: ToolSpec[],
@@ -93,15 +149,28 @@ export async function chat(
   transport: Transport = fetchTransport,
 ): Promise<ChatResult> {
   if (!config.apiKey) throw new Error("no API key: set DEEPSEEK_API_KEY in .env");
-  const chunks = await transport.stream(
-    `${config.baseUrl}/chat/completions`,
-    {
-      "content-type": "application/json",
-      authorization: `Bearer ${config.apiKey}`,
-      accept: "text/event-stream",
-    },
-    requestBody(messages, tools),
-    signal,
-  );
-  return readStream(chunks, onEvent);
+  // Once text has reached the screen a retry would repeat it: fail instead.
+  let emitted = false;
+  const report = (event: StreamEvent): void => {
+    if (event.type === "text" && (event.text?.length ?? 0) > 0) emitted = true;
+    onEvent(event);
+  };
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const chunks = await transport.stream(
+        `${config.baseUrl}/chat/completions`,
+        {
+          "content-type": "application/json",
+          authorization: `Bearer ${config.apiKey}`,
+          accept: "text/event-stream",
+        },
+        requestBody(messages, tools),
+        signal,
+      );
+      return await readStream(chunks, report);
+    } catch (err) {
+      if (signal?.aborted || emitted || attempt >= config.retryLimit || !retryable(err)) throw err;
+      await sleepMs(config.retryDelayMs * 2 ** attempt, signal);
+    }
+  }
 }

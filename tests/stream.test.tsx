@@ -58,3 +58,23 @@ test("a streamed tool call shows its result and the answer after it", async () =
   expect(texts).toContain("bash");
   expect(texts).toContain("Ran it.");
 }, 30000);
+test("the header counts the tokens the endpoint reported", async () => {
+  const body =
+    "data: " + JSON.stringify({ choices: [{ delta: { content: "hi" }, finish_reason: "stop" }] }) + "\n\n" +
+    "data: " + JSON.stringify({ choices: [], usage: { prompt_tokens: 10000, completion_tokens: 2300, total_tokens: 12300 } }) + "\n\n" +
+    "data: [DONE]\n\n";
+  const app = await open("./fixture.tsx", {
+    platform: "linux",
+    network: {
+      "POST https://api.deepseek.com/chat/completions": {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body,
+      },
+    },
+  });
+  await app.type("prompt", "count");
+  await app.submit("prompt");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("12.3k tok")), { timeout: 10000 });
+  expect(app.texts().join("\n")).toContain("12.3k tok");
+}, 30000);

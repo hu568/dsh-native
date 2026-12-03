@@ -1,6 +1,12 @@
 # 02 · read / grep 的输出能打爆上下文
 
-**状态：todo**｜优先级 高｜规模 ~30 行 + 2 测试
+**状态：done**｜优先级 高｜规模 ~30 行 + 2 测试
+
+结果（2026-12-03）：`clipLines` 已上移到 `src/tools/types.ts` 导出，`bash.ts` 改为 import（行为不变）；
+`read.ts` 在编号前对每行 `clipLines(..., config.maxLineLength)`，行号格式 ` 1234| ` 未动，
+2MB 报错文案补了 `use offset/limit to page through the file`；`grep.ts` 的 `capLines`
+先裁每条 match 行再限 100 条。测试 `tests/clip.test.ts` 2 例（50k 单行 read、超长命中行 grep），
+`nsh test` 全绿、`nsh check` 通过。
 
 ## 现状
 

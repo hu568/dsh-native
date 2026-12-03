@@ -10,8 +10,8 @@ test("renders the header and the prompt", async () => {
   const app = await open("../App.tsx", { platform: "linux" });
   expect(app.shows("prompt")).toBe(true);
   const texts = app.texts().join("\n");
-  expect(texts).toContain("nsh-agent");
-  expect(texts).toContain("Enter 发送 · Ctrl+O 中断 · Ctrl+N 新会话 · Ctrl+L 载入最近");
+  expect(texts).toContain("dsh-native");
+  expect(texts).toContain("Enter 发送 · Ctrl+O 中断 · Ctrl+N 新会话 · Ctrl+L 载入最近 · Ctrl+P 切换会话");
 });
 
 test("a submitted message shows, and a failure is a message rather than a crash", async () => {

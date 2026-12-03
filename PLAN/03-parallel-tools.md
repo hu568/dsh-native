@@ -1,6 +1,6 @@
 # 03 · 同一轮的多个 tool call 串行执行
 
-**状态：todo**｜优先级 中｜规模 ~25 行 + 1 测试
+**状态：done**｜优先级 中｜规模 ~25 行 + 1 测试
 
 ## 现状
 
@@ -35,3 +35,8 @@ for (const item of settled) { messages.push(toolMessage(item)); onEvent(tool_end
 - 现有 `tests/loop.test.ts` 的「several calls in one turn each get their own result」
   继续过（它断言了 `["read","bash"]` 的顺序和各自 `tool_call_id`）。
 - 加一例：两个各 sleep 200ms 的假工具，整轮耗时 < 400ms（证明真的并发）。
+
+## 结果
+
+`runLoop` 用 `Promise.all` 并发执行同一轮的 tool call，结果按原序回填并各自 `try/catch`；
+abort 后不再发起新 call，未完成的 call 只留下 `Error: aborted` 结果。新增并发计时测试。

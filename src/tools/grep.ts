@@ -3,7 +3,8 @@
 import fs from "fs/promises";
 import type { Dirent } from "fs/promises";
 import process from "process";
-import { optString, reqString, resolvePath } from "./types";
+import { config } from "../config";
+import { clipLines, optString, reqString, resolvePath } from "./types";
 import type { Tool, ToolContext } from "./types";
 
 /** Directories never worth walking. */
@@ -20,9 +21,10 @@ function includeArg(include: string): string[] {
 
 /** Keeps the first MAX_RESULTS lines, marking the cut. */
 function capLines(lines: string[]): string {
-  if (lines.length === 0) return "(no matches)";
-  if (lines.length <= MAX_RESULTS) return lines.join("\n");
-  return lines.slice(0, MAX_RESULTS).join("\n") + "\n[truncated: first " + MAX_RESULTS + " matches]";
+  const clipped = lines.map((line) => clipLines(line, config.maxLineLength));
+  if (clipped.length === 0) return "(no matches)";
+  if (clipped.length <= MAX_RESULTS) return clipped.join("\n");
+  return clipped.slice(0, MAX_RESULTS).join("\n") + "\n[truncated: first " + MAX_RESULTS + " matches]";
 }
 
 /** The pure-JavaScript search: recursive walk, RegExp per line. */

@@ -1,6 +1,12 @@
 # 01 · Ctrl+O 中断不住正在跑的 bash
 
-**状态：todo**｜优先级 高｜规模 ~20 行 + 1 测试
+**状态：done**｜优先级 高｜规模 ~20 行 + 1 测试
+
+结果（2026-12-03）：`ToolContext.signal` 已加入 types.ts，`Exec` 签名第 4 参为 `signal?`；
+`processExec` 在 abort 时 `child.kill()`（已 aborted 立即 kill），exit 后移除 listener；
+`bash.ts` 传 `ctx.signal`，`agent.ts` 的 `runTool` ctx 带 `signal: combined`。
+kill 后 `code === null`，bash 报 `exit code: signal`，循环在下一检查点以 `aborted` 结束。
+测试 `tests/abort.test.ts` 2 例（exec 层 + Agent 级，均 <1s 返回），`nsh test` 全绿、`nsh check` 通过。
 
 ## 现状
 

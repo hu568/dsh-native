@@ -1,6 +1,6 @@
 # 04 · 一次 429 / 5xx / 断流就整轮报废
 
-**状态：todo**｜优先级 中｜规模 ~25 行 + 2 测试
+**状态：done**｜优先级 中｜规模 ~25 行 + 2 测试
 
 ## 现状
 
@@ -34,3 +34,9 @@ for (let attempt = 0; ; attempt += 1) {
 - 加测试（用现有 `Transport` 注入点）：第一次 500、第二次 200，断言拿到正常结果且只报一次。
 - 加测试：401 不重试，直接抛。
 - 现有 `tests/stream.test.tsx` 的桩不受影响。
+
+## 结果
+
+`chat()` 外包指数退避重试（`retryLimit` / `retryDelayMs`），只重试 429、5xx、网络错误与
+未收到 `[DONE]` 的断流；已吐出 token 后不再重试。HTTP 错误带 `status`，退避可被
+`AbortSignal` 打断。新增 `tests/retry.test.ts` 覆盖 500 重试、401 不重试、已输出不重试。

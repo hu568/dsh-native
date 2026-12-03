@@ -5,13 +5,13 @@ import { bash } from "./bash";
 import { edit } from "./edit";
 import { glob } from "./glob";
 import { grep } from "./grep";
-import { list } from "./list";
+import { ls } from "./ls";
 import { read } from "./read";
 import { write } from "./write";
 import type { Tool, ToolContext } from "./types";
 
 /** Fixed at build time: no plugins, no discovery. */
-export const tools: Tool[] = [bash, read, write, edit, list, grep, glob];
+export const tools: Tool[] = [bash, read, write, edit, ls, grep, glob];
 
 /** The same tools, shaped for the chat API. */
 export function specs(): ToolSpec[] {

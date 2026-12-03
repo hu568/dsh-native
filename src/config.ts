@@ -33,6 +33,10 @@ export interface Config {
   readLimit: number;
   /** The loop keeps at most this many messages of history. */
   historyLimit: number;
+  /** Request-level retries after a 429, a 5xx or a broken connection. */
+  retryLimit: number;
+  /** The first retry waits this long; each further one doubles it. */
+  retryDelayMs: number;
   /** Where sessions are written; empty keeps them under the app's directory. */
   sessionDir: string;
 }
@@ -75,6 +79,8 @@ export const config: Config = {
   maxLineLength: 2000,
   readLimit: 2000,
   historyLimit: 200,
+  retryLimit: 2,
+  retryDelayMs: 800,
   sessionDir: "",
 };
 
@@ -95,6 +101,8 @@ export function refreshConfig(): void {
   config.maxLineLength = num("DSH_MAX_LINE_LENGTH", 2000);
   config.readLimit = num("DSH_READ_LIMIT", 2000);
   config.historyLimit = num("DSH_HISTORY_LIMIT", 200);
+  config.retryLimit = num("DSH_RETRY_LIMIT", 2);
+  config.retryDelayMs = num("DSH_RETRY_DELAY_MS", 800);
   config.sessionDir = str("DSH_SESSION_DIR", "");
 }
 

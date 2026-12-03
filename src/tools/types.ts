@@ -7,6 +7,8 @@ export interface ToolContext {
   cwd: string;
   /** Runs a shell command; the real one when absent. */
   exec?: Exec;
+  /** Aborts the tool's work when the user interrupts the turn. */
+  signal?: AbortSignal;
 }
 
 /** What a shell command produced. */
@@ -17,8 +19,17 @@ export interface ExecResult {
   code: number | null;
 }
 
-/** Runs \`command\` in \`cwd\`, ending it after \`timeoutMs\`. */
-export type Exec = (command: string, cwd: string, timeoutMs: number) => Promise<ExecResult>;
+/** Runs \`command\` in \`cwd\`, ending it after \`timeoutMs\` or when \`signal\` aborts. */
+export type Exec = (command: string, cwd: string, timeoutMs: number, signal?: AbortSignal) => Promise<ExecResult>;
+
+/** Clips each line to \`maxLineLength\` and marks where it was cut. */
+export function clipLines(text: string, maxLineLength: number): string {
+  if (maxLineLength <= 0) return text;
+  return text
+    .split("\n")
+    .map((line) => (line.length > maxLineLength ? line.slice(0, maxLineLength) + " [truncated]" : line))
+    .join("\n");
+}
 
 /** The JSON Schema of a tool's arguments, as the chat API wants it. */
 export interface ToolParameters {

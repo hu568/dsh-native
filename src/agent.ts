@@ -6,7 +6,7 @@
 import { chat } from "./client";
 import type { Transport } from "./client";
 import { config } from "./config";
-import type { AgentEvent, ChatResult, Message, StreamEvent, ToolSpec } from "./model";
+import type { AgentEvent, ChatResult, Message, StreamEvent, ToolSpec, Usage } from "./model";
 import { runTool as executeTool, specs } from "./tools";
 
 /** Why a turn ended, and the messages it left behind. */
@@ -74,22 +74,29 @@ export async function runLoop(opts: RunLoopOptions): Promise<LoopResult> {
     if (result.toolCalls.length > 0) assistant.tool_calls = result.toolCalls;
     messages.push(assistant);
     if (result.toolCalls.length === 0) return { reason: "stop", messages };
+    if (signal?.aborted) return { reason: "aborted", messages };
+    // Calls of one turn are independent: run them together, report in call order.
     for (const call of result.toolCalls) {
-      if (signal?.aborted) return { reason: "aborted", messages };
-      const name = call.function.name;
-      const raw = call.function.arguments;
-      onEvent({ type: "tool_start", id: call.id, name, args: raw });
-      let text: string;
-      let isError = false;
-      try {
-        text = await opts.runTool(name, parseArgs(raw));
-      } catch (err) {
-        text = "Error: " + message(err);
-        isError = true;
-      }
-      messages.push({ role: "tool", content: text, tool_call_id: call.id });
-      onEvent({ type: "tool_end", id: call.id, name, text, isError });
+      onEvent({ type: "tool_start", id: call.id, name: call.function.name, args: call.function.arguments });
     }
+    const outcomes = await Promise.all(
+      result.toolCalls.map(async (call) => {
+        const name = call.function.name;
+        try {
+          const args = parseArgs(call.function.arguments);
+          if (signal?.aborted) return { call, name, text: "Error: aborted", isError: true };
+          return { call, name, text: await opts.runTool(name, args), isError: false };
+        } catch (err) {
+          // One failed call is its own error result; the others still answer.
+          return { call, name, text: "Error: " + message(err), isError: true };
+        }
+      }),
+    );
+    for (const outcome of outcomes) {
+      messages.push({ role: "tool", content: outcome.text, tool_call_id: outcome.call.id });
+      onEvent({ type: "tool_end", id: outcome.call.id, name: outcome.name, text: outcome.text, isError: outcome.isError });
+    }
+    if (signal?.aborted) return { reason: "aborted", messages };
   }
   return { reason: "max_steps", messages };
 }
@@ -108,6 +115,8 @@ export class Agent {
   private readonly cwd: string;
   private readonly transport?: Transport;
   private controller = new AbortController();
+  private promptTokens = 0;
+  private completionTokens = 0;
 
   constructor(system: string, cwd: string, options: AgentOptions = {}) {
     this.system = system;
@@ -121,9 +130,21 @@ export class Agent {
     this.controller.abort();
   }
 
+  /** Tokens the endpoint counted for this conversation so far. */
+  get usage(): { promptTokens: number; completionTokens: number } {
+    return { promptTokens: this.promptTokens, completionTokens: this.completionTokens };
+  }
+
+  /** Prompt and completion tokens together. */
+  get totalTokens(): number {
+    return this.promptTokens + this.completionTokens;
+  }
+
   /** Forgets the conversation, keeping the system message. */
   reset(): void {
     this.controller = new AbortController();
+    this.promptTokens = 0;
+    this.completionTokens = 0;
     this.messages.length = 0;
     this.messages.push({ role: "system", content: this.system });
   }
@@ -139,10 +160,12 @@ export class Agent {
       const result = await runLoop({
         messages: this.messages,
         specs: specs(),
-        runTool: (name, args) => executeTool(name, args, { cwd: this.cwd }),
-        chat: (messages, tools, stream) => {
+        runTool: (name, args) => executeTool(name, args, { cwd: this.cwd, signal: combined }),
+        chat: async (messages, tools, stream) => {
           trimHistory(messages, config.historyLimit);
-          return chat(messages, tools, stream, combined, this.transport);
+          const result = await chat(messages, tools, stream, combined, this.transport);
+          this.addUsage(result.usage);
+          return result;
         },
         maxSteps: config.maxSteps,
         onEvent,
@@ -152,5 +175,11 @@ export class Agent {
     } catch (err) {
       onEvent({ type: "done", reason: "error", message: message(err) });
     }
+  }
+
+  private addUsage(usage?: Usage): void {
+    if (usage === undefined) return;
+    this.promptTokens += usage.promptTokens;
+    this.completionTokens += usage.completionTokens;
   }
 }

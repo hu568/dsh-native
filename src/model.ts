@@ -37,9 +37,17 @@ export interface StreamEvent {
   call?: ToolCall;
 }
 
+/** Tokens the endpoint counted for one request. */
+export interface Usage {
+  promptTokens: number;
+  completionTokens: number;
+}
+
 export interface ChatResult {
   content: string;
   toolCalls: ToolCall[];
+  /** Absent when the endpoint reported none. */
+  usage?: Usage;
 }
 
 /** What the agent reports to the UI while a turn runs. */

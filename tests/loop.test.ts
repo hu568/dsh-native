@@ -135,6 +135,28 @@ describe("runLoop", () => {
     expect(messages.slice(2, 4).map((m) => m.tool_call_id)).toEqual(["c1", "c2"]);
   });
 
+  test("independent calls of one turn run together", async () => {
+    const { chat } = scripted([
+      { content: "", toolCalls: [call("c1", "read", "{}"), call("c2", "grep", "{}")] },
+      { content: "done", toolCalls: [] },
+    ]);
+    const messages: Message[] = [{ role: "user", content: "go" }];
+    const started = Date.now();
+    await runLoop({
+      messages,
+      specs: [],
+      runTool: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return "ok";
+      },
+      chat,
+      maxSteps: 5,
+      onEvent: () => {},
+    });
+    expect(Date.now() - started).toBeLessThan(400);
+    expect(messages.slice(2, 4).map((m) => m.tool_call_id)).toEqual(["c1", "c2"]);
+  });
+
   test("gives up after maxSteps", async () => {
     const loopCall: ChatResult = { content: "", toolCalls: [call("c", "read", "{}")] };
     const { chat } = scripted([loopCall, loopCall, loopCall]);

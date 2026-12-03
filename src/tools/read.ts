@@ -2,7 +2,7 @@
 
 import fs from "fs/promises";
 import { config } from "../config";
-import { optNumber, reqString, resolvePath } from "./types";
+import { clipLines, optNumber, reqString, resolvePath } from "./types";
 import type { Tool, ToolContext } from "./types";
 
 /** Refuses files a context window cannot hold. */
@@ -33,7 +33,13 @@ export const read: Tool = {
     const target = resolvePath(ctx, reqString(args, "path"));
     const size = (await fs.stat(target)).size;
     if (size > MAX_BYTES) {
-      throw new Error("file is " + size + " bytes; refusing to read more than " + MAX_BYTES + " bytes");
+      throw new Error(
+        "file is " +
+          size +
+          " bytes; refusing to read more than " +
+          MAX_BYTES +
+          " bytes; use offset/limit to page through the file",
+      );
     }
     const text = await fs.readFile(target, { encoding: "utf8" });
     if (text.length === 0) return "(empty file)";
@@ -45,7 +51,7 @@ export const read: Tool = {
     const start = offset - 1;
     const end = Math.min(total, start + limit);
     const body: string[] = [];
-    for (let i = start; i < end; i += 1) body.push(numbered(i + 1, lines[i]));
+    for (let i = start; i < end; i += 1) body.push(numbered(i + 1, clipLines(lines[i], config.maxLineLength)));
     if (body.length === 0) return "(no lines: file has " + total + " lines)";
     if (end < total) {
       body.push("[truncated: showing lines " + (start + 1) + "-" + end + " of " + total + "]");

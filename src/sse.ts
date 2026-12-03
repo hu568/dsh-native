@@ -6,6 +6,12 @@
 /** Splits `data:` lines out of one decoded chunk, keeping what is not complete yet. */
 export class SseParser {
   private buffer = "";
+  private finished = false;
+
+  /** The stream sent its closing `[DONE]`. */
+  get done(): boolean {
+    return this.finished;
+  }
 
   /** Feeds a decoded chunk and gives the payloads it completed. */
   push(chunk: string): string[] {
@@ -16,7 +22,7 @@ export class SseParser {
       if (index < 0) break;
       const line = this.buffer.slice(0, index).replace(/\r$/, "");
       this.buffer = this.buffer.slice(index + 1);
-      const payload = SseParser.payload(line);
+      const payload = this.take(line);
       if (payload !== null) payloads.push(payload);
     }
     return payloads;
@@ -26,14 +32,18 @@ export class SseParser {
   flush(): string[] {
     const rest = this.buffer;
     this.buffer = "";
-    const payload = rest.length > 0 ? SseParser.payload(rest) : null;
+    const payload = rest.length > 0 ? this.take(rest) : null;
     return payload === null ? [] : [payload];
   }
 
-  private static payload(line: string): string | null {
+  private take(line: string): string | null {
     if (!line.startsWith("data:")) return null;
     const data = line.slice(5).trim();
-    if (data.length === 0 || data === "[DONE]") return null;
+    if (data === "[DONE]") {
+      this.finished = true;
+      return null;
+    }
+    if (data.length === 0) return null;
     return data;
   }
 }
@@ -71,6 +81,24 @@ export function parseDelta(payload: string): Delta | null {
   }
   if (content.length === 0 && calls.length === 0) return null;
   return { content, toolCalls: calls };
+}
+
+/** Reads a chunk's top-level `usage`; `null` when the chunk carries none. */
+export function parseUsage(payload: string): { promptTokens: number; completionTokens: number } | null {
+  let chunk: unknown;
+  try {
+    chunk = JSON.parse(payload);
+  } catch {
+    return null;
+  }
+  if (typeof chunk !== "object" || chunk === null) return null;
+  const usage = (chunk as Record<string, unknown>).usage;
+  if (typeof usage !== "object" || usage === null) return null;
+  const raw = usage as Record<string, unknown>;
+  const prompt = typeof raw.prompt_tokens === "number" ? raw.prompt_tokens : 0;
+  const completion = typeof raw.completion_tokens === "number" ? raw.completion_tokens : 0;
+  if (prompt === 0 && completion === 0) return null;
+  return { promptTokens: prompt, completionTokens: completion };
 }
 
 function readDelta(chunk: unknown): Record<string, unknown> | null {

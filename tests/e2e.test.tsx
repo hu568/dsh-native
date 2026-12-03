@@ -23,5 +23,5 @@ test("a turn answers, runs the tool it asks for, and reports back", async () => 
 test("the app renders before anything is asked", async () => {
   const app = await open("../App.tsx", { platform: "linux" });
   expect(app.shows("prompt")).toBe(true);
-  expect(app.texts().join("\n")).toContain("nsh-agent");
+  expect(app.texts().join("\n")).toContain("dsh-native");
 });

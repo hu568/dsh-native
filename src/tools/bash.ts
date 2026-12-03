@@ -2,17 +2,8 @@
 
 import { config } from "../config";
 import { processExec } from "./exec";
-import { reqString, resolvePath } from "./types";
+import { clipLines, reqString, resolvePath } from "./types";
 import type { Tool, ToolContext } from "./types";
-
-/** Clips each line to the configured width and marks where it was cut. */
-function clipLines(text: string, maxLineLength: number): string {
-  if (maxLineLength <= 0) return text;
-  return text
-    .split("\n")
-    .map((line) => (line.length > maxLineLength ? line.slice(0, maxLineLength) + " [truncated]" : line))
-    .join("\n");
-}
 
 /** Keeps at most `maxOutputLines` lines, marking the cut at the end. */
 function clipOutput(text: string): string {
@@ -40,7 +31,7 @@ export const bash: Tool = {
     const cwd = resolvePath(ctx, ".");
     const exec = ctx.exec ?? processExec;
     // A launch failure is the loop's error to report, not a tool result of ours.
-    const result = await exec(command, cwd, config.commandTimeoutMs);
+    const result = await exec(command, cwd, config.commandTimeoutMs, ctx.signal);
     const status = result.code === null ? "signal" : String(result.code);
     const output = clipOutput(result.stdout + result.stderr);
     return "exit code: " + status + "\n" + (output.length > 0 ? output : "(no output)");

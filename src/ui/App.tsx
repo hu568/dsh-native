@@ -42,6 +42,8 @@ interface Entry {
 type Phase = "idle" | "request" | "tool";
 
 const SHOWN = 200;
+/** At most one mid-turn save per this many milliseconds. */
+const PERSIST_EVERY_MS = 2000;
 
 let nextId = 1;
 function makeEntry(kind: Entry["kind"], text: string, extra: Partial<Entry> = {}): Entry {
@@ -56,8 +58,11 @@ export function Root() {
   const busy = (): boolean => phase() !== "idle";
   let scroll: ScrollRef | undefined;
   const current = signal<session.SessionRecord | null>(null);
+  const picker = signal<session.SessionSummary[] | null>(null);
+  const tokens = signal(0);
   let agent: Agent | null = null;
   let controller: AbortController | null = null;
+  let lastPersistAt = 0;
 
   const append = (value: Entry): void => {
     entries.update((list) => [...list, value]);
@@ -97,11 +102,20 @@ export function Root() {
       messages: agent.messages.filter((message) => message.role !== "system"),
     };
     current.set(record);
+    lastPersistAt = now;
     try {
       await session.save(record);
     } catch (err) {
       status.set("会话保存失败：" + describe(err));
     }
+  };
+
+  /** Saves while the turn runs, without slowing the stream; at most every few seconds. */
+  const persistSoon = (): void => {
+    const now = Date.now();
+    if (now - lastPersistAt < PERSIST_EVERY_MS) return;
+    lastPersistAt = now;
+    void persist();
   };
 
   /** Reads `.env` from the app's directory or one above it, until there is a key. */
@@ -120,6 +134,7 @@ export function Root() {
   const send = async (submitted?: string): Promise<void> => {
     const text = (submitted ?? draft()).trim();
     if (text.length === 0 || busy()) return;
+    picker.set(null);
     draft.set("");
     phase.set("request");
     status.set("请求中…");
@@ -150,6 +165,8 @@ export function Root() {
                   isError: event.isError,
                 }),
               );
+              // The turn may still run a while: keep what it already produced.
+              persistSoon();
               status.set("请求中…");
               break;
             case "done":
@@ -170,6 +187,7 @@ export function Root() {
       status.set("");
     } finally {
       phase.set("idle");
+      if (agent !== null) tokens.set(agent.totalTokens);
       if (controller === running) controller = null;
     }
   };
@@ -185,6 +203,8 @@ export function Root() {
     agent = null;
     current.set(null);
     entries.set([]);
+    tokens.set(0);
+    picker.set(null);
     status.set("新会话");
   };
 
@@ -199,10 +219,51 @@ export function Root() {
         }
         current.set(record);
         agent = null;
+        tokens.set(0);
         entries.set(record.messages.map((message) => toEntry(message)));
         status.set("已载入 " + record.title);
       })
       .catch((err) => status.set("载入失败：" + describe(err)));
+  };
+
+  /** Opens the session list, newest first; it replaces the transcript while open. */
+  const togglePicker = (): void => {
+    if (busy()) return;
+    if (picker() !== null) {
+      picker.set(null);
+      return;
+    }
+    session
+      .list()
+      .then((summaries) => {
+        picker.set(summaries);
+        status.set(summaries.length === 0 ? "还没有已保存的会话" : "选择一个会话");
+      })
+      .catch((err) => status.set("读取会话列表失败：" + describe(err)));
+  };
+
+  /** Loads the chosen session and closes the picker. */
+  const chooseSession = (id: string): void => {
+    if (busy()) return;
+    session
+      .load(id)
+      .then((record) => {
+        if (record === null) {
+          status.set("会话已不存在");
+          return;
+        }
+        current.set(record);
+        agent = null;
+        entries.set(record.messages.map((message) => toEntry(message)));
+        tokens.set(0);
+        picker.set(null);
+        status.set("已载入 " + record.title);
+      })
+      .catch((err) => status.set("载入失败：" + describe(err)));
+  };
+
+  const closePicker = (): void => {
+    if (picker() !== null) picker.set(null);
   };
 
   const visible = computed(() => {
@@ -224,6 +285,8 @@ export function Root() {
   keymap.bind("ctrl+o", interrupt, { when: "always", overFocused: true });
   keymap.bind("ctrl+n", startNew, { when: "always", overFocused: true });
   keymap.bind("ctrl+l", loadLatest, { when: "always", overFocused: true });
+  keymap.bind("ctrl+p", togglePicker, { when: "always", overFocused: true });
+  keymap.bind("escape", closePicker, { when: "always", overFocused: true });
 
   effect(() => {
     // The length changes on every token: follow the stream down.
@@ -234,15 +297,39 @@ export function Root() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 12, paddingRight: 12, paddingTop: 6, paddingBottom: 6, borderBottomWidth: 1, borderColor: colors.border }}>
-        <Text style={{ color: colors.foreground, fontSize: fontSizes.title, fontWeight: "600" }}>nsh-agent</Text>
+        <Text style={{ color: colors.foreground, fontSize: fontSizes.title, fontWeight: "600" }}>dsh-native</Text>
         <Text style={{ color: colors.muted, fontSize: fontSizes.small }}>{config.model}</Text>
         <Text testID="session" style={{ color: colors.muted, fontSize: fontSizes.small }}>{"#" + sessionLabel()}</Text>
         <Text testID="workdir" style={{ color: colors.muted, fontSize: fontSizes.small }}>{baseName(workdir())}</Text>
         <View style={{ flex: 1 }} />
+        <Text testID="usage" style={{ color: colors.muted, fontSize: fontSizes.small }}>{formatTokens(tokens()) + " tok"}</Text>
         <Text testID="phase" style={{ color: busy() ? colors.accent : colors.muted, fontSize: fontSizes.small }}>
           {phase() === "idle" ? "空闲" : phase() === "request" ? "请求中" : "工具执行中"}
         </Text>
       </View>
+
+      <If when={picker() !== null}>
+        <View testID="session-picker" style={{ borderBottomWidth: 1, borderColor: colors.border, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8, gap: 4 }}>
+          <Text style={{ color: colors.muted, fontSize: fontSizes.small }}>{"选择会话（Ctrl+P 或 Esc 关闭）"}</Text>
+          <Each of={picker() ?? []} key={(item) => item.id}>
+            {(item) => (
+              <View
+                testID={"session-" + item().id}
+                role="button"
+                focusable
+                onPress={() => chooseSession(item().id)}
+                style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 6, paddingRight: 6, paddingTop: 4, paddingBottom: 4, borderRadius: 4, backgroundColor: colors.surface }}
+              >
+                <Text style={{ flex: 1, color: colors.foreground, fontSize: fontSizes.body }}>{item().title}</Text>
+                <Text style={{ color: colors.muted, fontSize: fontSizes.small }}>{relativeTime(item().updatedAt)}</Text>
+              </View>
+            )}
+          </Each>
+          <If when={(picker()?.length ?? 0) === 0}>
+            <Text style={{ color: colors.muted, fontSize: fontSizes.small }}>{"还没有已保存的会话"}</Text>
+          </If>
+        </View>
+      </If>
 
       <Scroll ref={(node: ScrollRef) => { scroll = node; }} style={{ flex: 1 }} contentStyle={{ padding: 12, gap: 6, flexDirection: "column" }} testID="conversation">
         <If when={entries().length === 0}>
@@ -269,11 +356,34 @@ export function Root() {
           />
         </View>
         <Text testID="status" style={{ color: status().length > 0 ? colors.accent : colors.muted, fontSize: fontSizes.small }}>
-          {status().length > 0 ? status() : "Enter 发送 · Ctrl+O 中断 · Ctrl+N 新会话 · Ctrl+L 载入最近"}
+          {status().length > 0 ? status() : "Enter 发送 · Ctrl+O 中断 · Ctrl+N 新会话 · Ctrl+L 载入最近 · Ctrl+P 切换会话"}
         </Text>
       </View>
     </View>
   );
+}
+
+/** A token count as the header shows it: `12.3k`, `980`. */
+export function formatTokens(count: number): string {
+  if (count < 1000) return String(Math.max(0, Math.round(count)));
+  if (count < 1_000_000) {
+    const thousands = count / 1000;
+    return (thousands >= 100 ? thousands.toFixed(0) : thousands.toFixed(1)).replace(/\.0$/, "") + "k";
+  }
+  return (count / 1_000_000).toFixed(1).replace(/\.0$/, "") + "M";
+}
+
+/** When a session was last used, as the picker shows it. */
+export function relativeTime(at: number, now: number = Date.now()): string {
+  const diff = Math.max(0, now - at);
+  if (diff < 60_000) return "刚刚";
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 60) return minutes + " 分钟前";
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours + " 小时前";
+  const days = Math.floor(hours / 24);
+  if (days < 30) return days + " 天前";
+  return new Date(at).toISOString().slice(0, 10);
 }
 
 /** A directory's own name, for the header. */
