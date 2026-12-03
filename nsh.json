@@ -1,0 +1,11 @@
+{
+  "name": "nsh-agent",
+  "id": "com.example.nshagent",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": {
+    "network": { "hosts": ["api.deepseek.com", "*.deepseek.com"] },
+    "fs": { "read": ["${homeDir}"], "write": ["${homeDir}"] },
+    "process": { "execute": ["/bin/bash"] }
+  }
+}

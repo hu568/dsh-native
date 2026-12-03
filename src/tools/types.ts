@@ -1,0 +1,100 @@
+/** The tool contract: a name, a description, a JSON Schema and a string result. */
+
+import { isAbsolute, resolve } from "path";
+
+/** Where a tool runs: relative paths resolve against \`cwd\`. */
+export interface ToolContext {
+  cwd: string;
+  /** Runs a shell command; the real one when absent. */
+  exec?: Exec;
+}
+
+/** What a shell command produced. */
+export interface ExecResult {
+  stdout: string;
+  stderr: string;
+  /** The exit status, \`null\` when a signal ended the child. */
+  code: number | null;
+}
+
+/** Runs \`command\` in \`cwd\`, ending it after \`timeoutMs\`. */
+export type Exec = (command: string, cwd: string, timeoutMs: number) => Promise<ExecResult>;
+
+/** The JSON Schema of a tool's arguments, as the chat API wants it. */
+export interface ToolParameters {
+  type: "object";
+  properties: Record<string, unknown>;
+  required?: string[];
+  additionalProperties?: boolean;
+}
+
+export interface Tool {
+  name: string;
+  description: string;
+  parameters: ToolParameters;
+  run(args: Record<string, unknown>, ctx: ToolContext): Promise<string>;
+}
+
+/** Resolves \`path\` against the context: relative paths follow \`ctx.cwd\`. */
+export function resolvePath(ctx: ToolContext, path: string): string {
+  return isAbsolute(path) ? path : resolve(ctx.cwd, path);
+}
+
+/** A required non-empty string argument. */
+export function reqString(args: Record<string, unknown>, key: string): string {
+  const value = args[key];
+  if (typeof value !== "string" || value.length === 0) throw new Error(`missing argument: ${key}`);
+  return value;
+}
+
+/** A required string argument that may be empty. */
+export function reqText(args: Record<string, unknown>, key: string): string {
+  const value = args[key];
+  if (typeof value !== "string") throw new Error(`missing argument: ${key}`);
+  return value;
+}
+
+/** An optional string argument that may be empty. */
+export function optText(args: Record<string, unknown>, key: string, fallback = ""): string {
+  const value = args[key];
+  return typeof value === "string" ? value : fallback;
+}
+
+/** An optional string argument, for readability at call sites. */
+export const optString = optText;
+
+/** An optional number argument, accepting numeric strings from the model. */
+export function optNumber(args: Record<string, unknown>, key: string, fallback: number): number {
+  const value = args[key];
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+/** An optional boolean argument, accepting \`"true"\` / \`"false"\`. */
+export function optBoolean(args: Record<string, unknown>, key: string, fallback: boolean): boolean {
+  const value = args[key];
+  if (typeof value === "boolean") return value;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return fallback;
+}
+
+/** \`err.code\` when the runtime attached one, else "". */
+export function errorCode(err: unknown): string {
+  if (typeof err === "object" && err !== null && "code" in err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  return "";
+}
+
+/** A one-line description of a thrown value. */
+export function errorText(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === "string") return err;
+  return String(err);
+}

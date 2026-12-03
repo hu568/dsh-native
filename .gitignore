@@ -1,0 +1,10 @@
+.nsh/
+target/
+.sessions/
+
+# Secrets
+.env
+
+# Misc
+TMP/
+node_modules/
