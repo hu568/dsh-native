@@ -1,5 +1,9 @@
 # dsh-native
 
+[![test](https://github.com/hu568/dsh-native/actions/workflows/test.yml/badge.svg)](https://github.com/hu568/dsh-native/actions/workflows/test.yml)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+[![nsh](https://img.shields.io/badge/runs%20on-Native%20Shell-6b8afd.svg)](https://nsh.dev)
+
 **DSH, natively.** 一个能直接搬进 [Native Shell](https://nsh.dev) 应用的 agent 模块：
 **agent 循环 + 7 个工具**，没有插件系统，没有 cordis，没有动态加载。
 
@@ -154,6 +158,11 @@ nsh check                                   # 类型检查
 ```
 
 当前：`88 tests: 88 passed, 0 failed`（约 1 秒），另有 `tests/e2e.test.tsx` 需要真 key。
+
+CI 在 `ubuntu-24.04` 上跑同样的 `nsh check` + `nsh test`（见
+[`.github/workflows/test.yml`](./.github/workflows/test.yml)）。装 nsh 只需一行
+`curl -fsSL https://nsh.dev/install.sh | sh`；`.tsx` 用例即使不画窗口也要 GTK 4 与
+WebKitGTK 6.0，所以 runner 上先装 `libgtk-4-1 libwebkitgtk-6.0-4`。
 
 ## 计划
 
