@@ -77,6 +77,60 @@ node scripts/check-docs.mjs
 > 互相压住」足够用，但不是像素级预览——真要在本地肉眼看，用 VS Code 的
 > Markdown 预览或 GitHub 都行。
 
+## 本次发行：v0.1.2
+
+把模型 key 从配置里赶出去：`provider.json` 只写引用（`apiKeyEnv`），值放进宿主数据根下的
+私有凭据文件，按请求解析。拆自上游 `deepseek-harness/packages/credentials` 与
+`packages/llm/llm-pi-ai`，按 NSH 的约束重写，没有新增依赖。
+
+### 内容
+
+- **`src/secrets.ts`（新）**：引用文法 `credentialRef` / `isCredentialRefName`、
+  `normalizeApiKey`（trim、拒空、拒 HTTP 头带不动的字符）、`resolveSecret` 的
+  stored → env → legacy 顺序、`maskCredential`、`describeRef` 的安全形状。
+- **`src/secrets-file.ts`（新）**：`<数据根>/.credentials.yaml` 的零依赖 YAML 子集解析、
+  行级补丁（只改目标行，注释与 `records` 段原样保留）、原子写、mtime/size 缓存、
+  `setRef` / `unsetRef` / `loadSecrets` / `describeRef` 与 `DSH_CREDENTIALS_FILE` 覆盖。
+- **`provider.json`**：新增 `apiKeyEnv`；发送时按「凭据文件 → 环境 → config → 明文 apiKey」
+  解析，命名了引用就必须解析成功，绝不借用别的 key；明文 `apiKey` 的告警只出一次。
+- **`resolveProvider()` 改为 async**，`requestBody(messages, tools, model)` 不再自己解析；
+  `client.chat` 每请求各 stat 一次两个文件，因此换 key 不用重启。
+- **界面**：每轮发送前读一次凭据文件，状态栏显示「密钥来源」；文件解析失败直接报错，
+  不回退到环境变量。
+- **`DSH_PROVIDER`**：临时选用 `provider.json` 的某个条目，不用动文件；`active` 仍是默认。
+- **Command Code**：`provider.json` 增加 `commandcode` 端点
+  （`https://api.commandcode.ai/provider/v1`，OpenAI 兼容），`nsh.json` 放行
+  `api.commandcode.ai`。键放在 `.credentials.yaml` 的 `COMMANDCODE_API_KEY`，
+  和别的 provider 走同一套引用解析。
+- **门面**：导出 `setRef` / `unsetRef` / `loadSecrets` / `describeRef` / `resolveSecret` /
+  `credentialsPath` / `setCredentialsPath` / `mergedEnvironment` 等，宿主可直接接管。
+- **文档**：`docs/configuration.md` 新增「凭据文件与引用」一节；architecture、embedding、
+  README、`.env.example` 一并对齐。
+
+### 和上游的两处有意差异
+
+1. **没有 chmod 0600，也不拒绝加载。** NSH 的 `fs` 没有 `chmod`，`writeFile` 没有 mode 参数，
+   文件继承 umask。读时检查 mode 并告警一次，但不把应用锁死。这条边界写在文档里，不假装。
+2. **`records` 只保留、不解释。** 本仓库没有 OAuth / grant，保留格式是为了和 dsh 共用同一份文件时
+   不丢数据。
+
+### 质量
+
+| 检查 | 结果 |
+|---|---|
+| `nsh check` | 通过 |
+| `npm run test:unit` | 43 / 43（新增 16 条凭据语义用例） |
+| `nsh test tests` | 214 / 214（新增 29 条文件用例 + 9 条 provider / 配置用例） |
+| `scripts/check-docs.mjs` | 42 条内链，0 断链 |
+| `scripts/check-diagrams.mjs` | 45 张 mermaid 图，0 失败 |
+
+### 已知边界
+
+- 同一 OS 用户的 `bash` 仍能读凭据文件；文件权限挡不住 agent 自己。
+- `.env` 仍是明文后备；旧 `provider.json` 的明文 `apiKey` 仍可用，只是告警。
+- YAML 子集不支持多行值、锚点、变量展开；遇到就明确报错，不猜。
+- 没有跨进程写锁与 watcher；单进程 + 每请求 stat 是本仓库的既定形状。
+
 ## 本次发行：v0.1.1
 
 v0.1.0 之后的第一轮修补：把默认模型换成 `deepseek-flash`，把测试范围收拢到本仓库，

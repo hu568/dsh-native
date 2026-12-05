@@ -50,9 +50,22 @@ nsh run                # 桌面窗口里跑
 
 | 变量 | 说明 | 默认 |
 |---|---|---|
-| `DEEPSEEK_API_KEY` | 必填，key | — |
+| `DEEPSEEK_API_KEY` | key（也可以不放 `.env`，见下） | — |
 | `DSH_MODEL` | 模型 | `deepseek-flash` |
 | `DSH_BASE_URL` | OpenAI 兼容 endpoint | `https://api.deepseek.com` |
+
+key 也可以不进 `.env`：写进宿主的私有凭据文件，配置里只留**变量名**。
+
+```yaml
+# <数据根>/.credentials.yaml
+version: 1
+refs:
+  DEEPSEEK_API_KEY: sk-...
+```
+
+然后在 `provider.json` 里写 `"apiKeyEnv": "DEEPSEEK_API_KEY"` 而不是明文 `apiKey`。
+改这个文件，下一轮请求就生效，不用重启；配置文件因此可以放心同步。
+细节与权限边界见 [docs/configuration.md](./docs/configuration.md#凭据文件与引用)。
 
 其余（`DSH_MAX_STEPS`、`DSH_ENV_PREFIX`、`DSH_WEB_SEARCH_URL` 等）在 `.env.example` 里有完整清单，说明见 [docs/configuration.md](./docs/configuration.md)。
 
@@ -64,7 +77,7 @@ nsh run                # 桌面窗口里跑
   "providers": {
     "deepseek": {
       "baseUrl": "https://api.deepseek.com",
-      "apiKey": "sk-...",
+      "apiKeyEnv": "DEEPSEEK_API_KEY",
       "models": [{ "id": "deepseek-flash", "name": "DeepSeek Flash" }]
     }
   }
@@ -72,6 +85,8 @@ nsh run                # 桌面窗口里跑
 ```
 
 逐字段的取值顺序：显式环境变量 → active provider → 内置默认。
+key 单独一条路：`apiKeyEnv` 写了的引用必须先解析成功，否则请求前直接报错。
+不想改文件就 `DSH_PROVIDER=openai` 临时换一个条目。
 
 ## 测试
 

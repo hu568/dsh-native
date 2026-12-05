@@ -34,6 +34,13 @@ describe("resolveConfig with a prefix", () => {
     expect(resolveConfig("DSH_", { TEMPERATURE: "0.9" }).temperature).toBe(0.3);
   });
 
+  test("the provider knob follows the prefix like any other", () => {
+    expect(resolveConfig("PRETCO_", { PRETCO_PROVIDER: "acme" }).provider).toBe("acme");
+    expect(resolveConfig("DSH_", { DSH_PROVIDER: "acme" }).provider).toBe("acme");
+    expect(resolveConfig("PRETCO_", { DSH_PROVIDER: "dsh" }).provider).toBe("dsh");
+    expect(resolveConfig("PRETCO_", {}).provider).toBe("");
+  });
+
   test("a value that is not a number keeps the default", () => {
     expect(resolveConfig("DSH_", { DSH_MAX_STEPS: "nope" }).maxSteps).toBe(40);
     expect(resolveConfig("DSH_", { DSH_MAX_STEPS: "0" }).maxSteps).toBe(0);

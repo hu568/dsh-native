@@ -16,6 +16,7 @@ import { Agent } from "../agent";
 import { workdir } from "../paths";
 import { skillCatalogLine } from "../skills";
 import { config, loadEnvFile } from "../config";
+import { loadSecrets } from "../secrets-file";
 import type { AgentEvent, Message } from "../model";
 import { loadProviders, resolveProvider } from "../providers";
 import * as session from "../session";
@@ -69,6 +70,10 @@ export function Root() {
   let skills = "";
   /** The provider + base URL + model last used; null before the first turn. */
   let lastEndpoint: string | null = null;
+  /** Where the last resolved key came from; shown in the status line after a turn. */
+  let keySource: string = "";
+  /** Warnings already in the transcript, so a cached document does not repeat them. */
+  const notesSaid = new Set<string>();
 
   const append = (value: Entry): void => {
     entries.update((list) => [...list, value]);
@@ -109,9 +114,10 @@ export function Root() {
    */
   const syncEndpoint = async (): Promise<void> => {
     await loadProviders();
-    const provider = resolveProvider();
+    const provider = await resolveProvider();
     const fingerprint = provider.name + "|" + provider.baseUrl + "|" + provider.model;
     const label = provider.name.length > 0 ? provider.name + " · " + provider.model : provider.model;
+    keySource = provider.apiKeySource;
     if (lastEndpoint !== null && lastEndpoint !== fingerprint) {
       if (agent !== null) agent.reset();
       current.set(null);
@@ -152,8 +158,30 @@ export function Root() {
     void persist();
   };
 
-  /** Reads `.env` from the app's directory or one above it, until there is a key. */
+  /**
+   * Makes sure a turn has a key to send.
+   *
+   * The private credentials file is read here, before every turn: that
+   * per-turn read is what turns a rotated key into one that takes effect on
+   * the next request, with no restart. Its warnings (never values) are said
+   * once in the transcript. `.env` stays the fallback it always was — first
+   * in the app's directory, then one above it.
+   */
   const loadKey = async (): Promise<void> => {
+    // A credentials file that cannot be parsed is not "no credentials": the
+    // turn would otherwise fall back to the environment and authenticate as
+    // somebody else. `loadSecrets` throws with the path, and the turn reports
+    // it; nothing is swallowed here.
+    const document = await loadSecrets();
+    // Warnings never carry a value (a loose mode, a foreign top-level key), so
+    // they are safe to put in the transcript where they stay readable. Each
+    // one is said once per session: the document is cached, so the same
+    // warning would otherwise be repeated on every turn.
+    for (const warning of document.warnings) {
+      if (notesSaid.has(warning)) continue;
+      notesSaid.add(warning);
+      append(makeEntry("note", "凭据文件：" + warning));
+    }
     if (config.apiKey.length > 0) return;
     for (const dir of [workdir(), dirname(workdir())]) {
       try {
@@ -214,7 +242,7 @@ export function Root() {
               if (event.reason === "error") append(makeEntry("error", event.message ?? "请求失败"));
               else if (event.reason === "aborted") append(makeEntry("note", "已中断"));
               else if (event.reason === "max_steps") append(makeEntry("note", "已达到步数上限"));
-              status.set("");
+              status.set(keySource.length > 0 ? "密钥来源：" + keySourceLabel(keySource) : "");
               break;
             default:
               break;
@@ -402,6 +430,22 @@ export function Root() {
       </View>
     </View>
   );
+}
+
+/** The key source as a person reads it, never the value. */
+function keySourceLabel(source: string): string {
+  switch (source) {
+    case "ref-stored":
+      return "凭据文件";
+    case "ref-env":
+      return "环境变量";
+    case "config":
+      return "config";
+    case "legacy":
+      return "provider.json 明文（建议迁移到 apiKeyEnv）";
+    default:
+      return "未知";
+  }
 }
 
 /** A token count as the header shows it: `12.3k`, `980`. */

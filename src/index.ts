@@ -12,7 +12,7 @@ export { Agent, runLoop, trimHistory } from "./agent";
 export type { AgentOptions, LoopResult, RunLoopOptions } from "./agent";
 export { chat, fetchTransport, readStream, requestBody, retryable } from "./client";
 export type { Transport } from "./client";
-export { config, refreshConfig, loadEnvFile, parseDotenv, PREFIX } from "./config";
+export { config, refreshConfig, loadEnvFile, mergedEnvironment, parseDotenv, PREFIX } from "./config";
 export type { Config } from "./config";
 export {
   appRoot,
@@ -45,9 +45,40 @@ export {
   parseProviders,
   providers,
   resolveProvider,
+  resetLegacyWarnings,
   setProvidersFile,
 } from "./providers";
 export type { ProviderConfig, ProviderModel, ProvidersFile, ResolvedProvider } from "./providers";
+export {
+  credentialRef,
+  isCredentialRefName,
+  maskCredential,
+  normalizeApiKey,
+  resolveSecret,
+} from "./secrets";
+export type {
+  ApiKeyCheck,
+  ApiKeyRejection,
+  CredentialRef,
+  RefDescription,
+  SecretHit,
+  SecretSources,
+} from "./secrets";
+export {
+  credentialsPath,
+  describeRef,
+  environmentSources,
+  loadSecrets,
+  parseSecrets,
+  renderRef,
+  resetSecretsCache,
+  resolveRef,
+  secretsSnapshot,
+  setCredentialsPath,
+  setRef,
+  unsetRef,
+} from "./secrets-file";
+export type { SecretsDocument } from "./secrets-file";
 export type { Exec, ExecResult, Tool, ToolContext } from "./tools/types";
 export type {
   AgentEvent,

@@ -25,6 +25,8 @@ src/session.ts
 src/paths.ts
 src/fs.ts
 src/providers.ts     # client.ts 无条件 import 它，所以是必需项
+src/secrets.ts       # 同上：providers.ts 靠它解析 apiKeyEnv
+src/secrets-file.ts  # 同上：引用落到 .credentials.yaml
 src/skills.ts        # 可选：不用技能就不复制（只有 skill 工具与 UI 用到）
 src/tools/           # 整个目录，或只挑要的工具
 ```
@@ -32,6 +34,10 @@ src/tools/           # 整个目录，或只挑要的工具
 `providers.ts` 看着可选，其实不是：`client.ts` 无条件
 `import { loadProviders, resolveProvider }`。真要去掉它，得同时改 `client.ts` 的
 `requestBody` / `requestTarget` —— 那就不是「复制」而是「改写」了。
+
+`secrets.ts` / `secrets-file.ts` 跟着 `providers.ts` 一起走：前者是纯函数，
+后者只碰 `fs/promises`，都不 import nsh。宿主要换存储层，改 `secrets-file.ts`
+一个文件即可——`providers.ts` 只通过 `loadSecrets()` 和它打交道。
 
 复制完，宿主的 `nsh.json` 要声明同样三类能力：
 
@@ -60,7 +66,7 @@ flowchart LR
     FACADE --> G4["路径<br/>workdir · sessionDir · setDataRoot"]
     FACADE --> G5["工具<br/>codingTools · specs · runTool"]
     FACADE --> G6["会话<br/>createFileStore · save · list"]
-    FACADE --> G7["技能 / provider"]
+    FACADE --> G7["技能 / provider / 凭据"]
 ```
 
 `tests/host.test.ts` 就是这条承诺的执行版本：它只用门面导出，一旦需要深引，
@@ -90,6 +96,27 @@ export function Chat() {
   );
 }
 ```
+
+## 凭据：门面给的四个函数
+
+宿主如果自己管 key，用它自己的存储；想用本仓库这一层，就这样接：
+
+```ts
+import { setRef, unsetRef, describeRef, setCredentialsPath } from "./src/index";
+
+setCredentialsPath("/host/private/.credentials.yaml");  // 省略就跟着宿主数据根
+await setRef("DEEPSEEK_API_KEY", userProvided);
+const info = await describeRef("DEEPSEEK_API_KEY");     // 不含值
+```
+
+- `setRef` / `unsetRef` 只改文件里的一行，注释和其他 ref 都在。
+- `loadSecrets()` 返回快照（含 warnings），每次 stat，mtime/size 变了才重读。
+- `resolveSecret(ref, sources)` 是纯函数：宿主要用别处的存储，直接调它。
+- `ProviderConfig.apiKeyEnv` 是接进循环的唯一开关：写了它，`resolveProvider()`
+  会在每请求解析，解析不到就报错，不会借用环境里的同名 key。
+
+权限提醒：NSH 的 `fs` 没有 `chmod`，凭据文件落到 umask 决定的 mode（通常 0644）。
+想让宿主自己收紧，就在宿主启动时用宿主自己的能力设一次；本仓库只负责读时告警。
 
 ## 四个注入点
 

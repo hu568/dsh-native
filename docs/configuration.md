@@ -35,6 +35,7 @@ flowchart TD
 |---|---|---|
 | `DEEPSEEK_API_KEY` | key 的兜底名 | — |
 | `DSH_MODEL` | 模型 | `deepseek-flash` |
+| `DSH_PROVIDER` | 用 `provider.json` 的哪个条目；空则跟它的 `active` | 空 |
 | `DSH_BASE_URL` | OpenAI 兼容 endpoint | `https://api.deepseek.com` |
 | `DSH_SYSTEM_PROMPT` | 人设 | 一句软件工程师 |
 | `DSH_MAX_TOKENS` | 单次回复上限 | `8192` |
@@ -88,6 +89,9 @@ flowchart LR
 换成 `PRETCO_` 前缀后，第一级变成 `PRETCO_API_KEY`，不会再读别人家的 `DSH_API_KEY`；
 `DEEPSEEK_API_KEY` 这个通用名则始终兜底。
 
+这条链只是**最后一层**。provider 用 `apiKeyEnv` 点名一个引用时，引用优先，
+详见下面「凭据文件与引用」。
+
 纯函数 `resolveConfig(prefix, env)` 可以在不改进程状态的前提下试算：
 
 ```ts
@@ -120,7 +124,7 @@ await loadEnvFile(dir);   // 读 <dir>/.env，合并，refreshConfig()
   "providers": {
     "deepseek": {
       "baseUrl": "https://api.deepseek.com",
-      "apiKey": "sk-...",
+      "apiKeyEnv": "DEEPSEEK_API_KEY",
       "authHeader": "authorization",
       "headers": {},
       "models": [{ "id": "deepseek-flash", "name": "DeepSeek Flash" }]
@@ -131,9 +135,10 @@ await loadEnvFile(dir);   // 读 <dir>/.env，合并，refreshConfig()
 
 | 字段 | 作用 |
 |---|---|
-| `active` | 这个进程用哪个 provider；空或缺失就是「只看环境变量」 |
+| `active` | 这个进程用哪个 provider；空或缺失就是「只看环境变量」。`DSH_PROVIDER` 可以临时盖过它 |
 | `baseUrl` | endpoint，**不带** `/chat/completions` |
-| `apiKey` | bearer key；环境变量没给时用它 |
+| `apiKeyEnv` | **推荐**。key 所在的变量名；每请求从凭据文件解析，其次环境变量 |
+| `apiKey` | 明文 bearer key，过渡字段；只有没写 `apiKeyEnv` 且环境里也没有 key 时才用 |
 | `models[]` | 模型清单，`id` 上线用、`name` 给选择器看；第一个是默认 |
 | `headers` | 额外请求头，合并到默认头上 |
 | `authHeader` | key 放哪个头，默认 `authorization` |
@@ -153,8 +158,24 @@ flowchart TD
 也就是说 `DSH_MODEL=deepseek-flash` 和没写一样，provider 里的模型仍然会赢。
 这是刻意的——否则「文件和默认值恰好一样」就会被误判成用户想固定它。
 
-**key 的优先级不同**：`config.apiKey`（三级链的结果）非空就用它，provider 的
-`apiKey` 只在这条链全空时上场。
+**key 的优先级不同**，而且有两条路：
+
+```mermaid
+flowchart TD
+    A["provider 写了 apiKeyEnv?"] -->|是| B["凭据文件 refs 有值?"]
+    B -->|是| S1["用它（ref-stored）"]
+    B -->|否| C["环境变量有值?"]
+    C -->|是| S2["用它（ref-env）"]
+    C -->|否| E["请求前报错<br/>不再去借别的 key"]
+    A -->|否| D["config.apiKey 三级链非空?"]
+    D -->|是| S3["用它（config）"]
+    D -->|否| F["provider 的明文 apiKey?"]
+    F -->|是| S4["用它（legacy，告警一次）"]
+    F -->|否| G["空 → 请求前报错"]
+```
+
+**写了 `apiKeyEnv` 就必须解析成功**：不会悄悄退到别人的 `DEEPSEEK_API_KEY`，
+也不会猜 ambient 凭据。这是上游 `llm-pi-ai` 的 fail-loud 规则，照搬过来了。
 
 **没有任何值被写回 `config`。** `client.ts` 每次组请求时问一次 `resolveProvider()`，
 环境变量的语义原样保留。
@@ -165,6 +186,7 @@ flowchart TD
 sequenceDiagram
     participant C as client.chat
     participant P as providers.ts
+    participant F as secrets-file.ts
     participant D as 磁盘
     C->>P: loadProviders()
     P->>D: stat(provider.json)
@@ -175,12 +197,26 @@ sequenceDiagram
         P->>P: parseProviders()（坏了就是空文件）
         P-->>C: 新解析结果
     end
-    C->>P: resolveProvider()
-    P-->>C: { baseUrl, model, apiKey, headers, authHeader }
+    C->>P: await resolveProvider()
+    opt provider 写了 apiKeyEnv
+        P->>F: loadSecrets()
+        F->>D: stat(.credentials.yaml)
+        alt mtime/size 没变
+            F-->>P: 用缓存
+        else 变了 / 首次
+            F->>D: readFile + parseSecrets()
+            F-->>P: 新解析结果
+        end
+    end
+    P-->>C: { baseUrl, model, apiKey, apiKeySource, headers, authHeader }
 ```
 
+`resolveProvider` 是 **async** 的，因为引用要落到磁盘：一次请求一次 stat，
+换 key 不重启。`requestBody(messages, tools, model)` 因此把 model 作为参数收下，
+不在自己里面二次解析。
+
 - `loadProviders()` 每次调用都 stat，只有 mtime 变了才重新解析。没有 watcher。
-- `resolveProvider(name?)` 是同步的：`undefined` 表示用 active，`""` 表示「没有 provider」。
+- `resolveProvider(name?)` 是 async 的：`undefined` 表示用 active，`""` 表示「没有 provider」。
 - 文件缺失、JSON 坏了、结构不对，一律回落成 `{ providers: {}, active: "" }`，**从不抛错**。
 - 有一条内建测试钉住这点：`a missing file falls back to nothing, and never throws`。
 
@@ -212,6 +248,119 @@ flowchart TD
 ```
 
 > 旧历史带着上一个模型的 tool_call 形状，接着用容易出格式问题。
+
+## 凭据文件与引用
+
+这一节是这次重构的重点：**配置里只留引用，值放在一份私有文件里。**
+
+拆自上游 `deepseek-harness/packages/credentials` 与 `packages/llm/llm-pi-ai`，
+按 NSH 的约束重写：没有 cordis 服务，没有 watcher，没有跨进程锁，
+也没有引入 YAML 库或新的 npm 依赖。
+
+### 三层职责
+
+```mermaid
+flowchart TB
+    subgraph seam["seam（纯语义，src/secrets.ts）"]
+        S1["引用文法 · normalizeApiKey · resolveSecret"]
+    end
+    subgraph provider["provider（落盘，src/secrets-file.ts）"]
+        S2["解析 · 行级补丁 · 原子写 · 路径"]
+    end
+    subgraph consumer["consumer"]
+        C1["config.ts<br/>默认 key 的三级引用链"]
+        C2["providers.ts<br/>apiKeyEnv"]
+        C3["ui/App.tsx<br/>每轮 loadSecrets()"]
+    end
+    S1 --> S2
+    C1 --> S1
+    C2 --> S1
+    C3 --> S1
+```
+
+| 上游 | 这里 | 说明 |
+|---|---|---|
+| `dsh-credentials` | `src/secrets.ts` | 引用文法、`normalizeApiKey`、解析顺序 |
+| `dsh-credentials-local` | `src/secrets-file.ts` | 文件格式、行级补丁、原子写、路径 |
+| `llm-pi-ai` 的 `apiKeyEnv` | `ProviderConfig.apiKeyEnv` | 配置里只留变量名 |
+| `llm-pi-ai` 的 `resolveApiKey` | `resolveProvider()` + `resolveSecret` | 每请求解析，命名了就必须成功 |
+| `credentials` 的 records | `records` 段原样保留 | 本仓库没有 OAuth，不解释 |
+
+### 文件在哪
+
+| 顺序 | 路径 |
+|---|---|
+| 1 | `DSH_CREDENTIALS_FILE`（显式覆盖，测试也用它） |
+| 2 | `<宿主数据根>/.credentials.yaml` |
+| 3 | `<应用目录>/.credentials.yaml`（没有数据根时，和 `.sessions` 同策略） |
+
+`credentialsPath()` 走这条链，`setCredentialsPath(path)` 给宿主和测试固定它。
+
+### 文件长什么样
+
+```yaml
+version: 1
+
+refs:
+  DEEPSEEK_API_KEY: sk-...
+  OPENAI_API_KEY: sk-...
+
+# 预留给 dsh 的 grant/OAuth 记录：本仓库只原样保留，从不解释。
+records: {}
+```
+
+规则：
+
+- `version` 必须是 `1`（空文件或只有注释的视为空库，不需要版本）。
+- `refs` 的键是 POSIX 标识符，值非空、单行。
+- 空值等于未设置；存空串会被拒绝（用 `unsetRef` 删）。
+- 值可以加引号（双引号走 JSON 转义，单引号里 `''` 表示一个 `'`），
+  也可以裸写，` #` 之后是注释。
+- `records` 段按原文保留，写入 `refs` 时逐字带回。
+- 未知顶层键保留 + 告警一次，不阻断启动。
+- 解析失败是**响的**：报文件路径和行号，不回退到环境变量。
+
+### 代码里怎么用
+
+```ts
+import { setRef, unsetRef, describeRef, loadSecrets } from "./src/index";
+
+await setRef("DEEPSEEK_API_KEY", "sk-...");   // 只改那一行，注释/其他 ref/records 都在
+await unsetRef("DEEPSEEK_API_KEY");           // 删那一行
+
+const info = await describeRef("DEEPSEEK_API_KEY");
+// { configured: true, source: "stored", writable: true, masked: "sk-pr•••••abcd" }
+```
+
+界面层在每轮发送前调一次 `loadSecrets()`：mtime/size 变了才重读，
+所以运行中改文件、下一轮就生效，不需要重启。状态栏会显示
+「密钥来源：凭据文件 / 环境变量 / config / provider.json 明文」。
+
+### 权限这件事，和上游不一样
+
+上游把凭据文件当 0600 资产：不是 0600 就**拒绝加载**。
+NSH 的 `fs` 只给了 `readFile` / `writeFile` / `stat` 等，
+**没有 `chmod`，`writeFile` 也没有 mode 参数**，文件继承进程 umask（通常 0644）。
+
+所以这里的选择是：
+
+- 读的时候检查 mode，组/其他位有读权限时**告警一次**（写进 `loadSecrets().warnings`），
+  提示 `chmod 600`，但**不拒绝加载**——拒绝会让每个 NSH 用户都打不开应用。
+- 写入是原子 rename，但权限不变：这条边界如实写在这里，不假装。
+
+要真正收紧，用宿主能力或系统手段：
+
+```sh
+chmod 600 ~/.local/share/<host>/.credentials.yaml
+```
+
+### 迁移
+
+1. 在 `provider.json` 里把 `"apiKey": "sk-..."` 换成 `"apiKeyEnv": "DEEPSEEK_API_KEY"`。
+2. 把值放进 `.credentials.yaml` 的 `refs`，或继续用环境变量 / `.env`。
+3. 确认 `nsh.json` 的 `fs` 白名单覆盖凭据文件路径（默认在 `${homeDir}` 下，不用改）。
+
+不提供自动迁移：读 `provider.json` 的代码不该同时拥有写凭据文件的权力。
 
 ## 重试
 

@@ -15,6 +15,11 @@
  *
  * nsh's `process.env` is a fresh object of the granted names on every read, so
  * nothing may be written back into it: `.env` is merged here instead.
+ *
+ * The key is the one field that is a *reference* rather than a value: `apiKey`
+ * still reads the three-level env chain, but the value it finds is normally a
+ * name (`DEEPSEEK_API_KEY`) that `secrets.ts` resolves against the private
+ * credentials file first. See `docs/configuration.md`.
  */
 
 import fs from "fs/promises";
@@ -25,7 +30,14 @@ export interface Config {
   /** The chat-completions endpoint and model. */
   baseUrl: string;
   model: string;
-  /** The bearer token: the prefixed `API_KEY`, then `DEEPSEEK_API_KEY`, then `API_KEY`. */
+  /** Which provider `provider.json` entry a request uses; "" follows its `active`. */
+  provider: string;
+  /**
+   * The key a request falls back to when its provider names no reference: the
+   * prefixed `API_KEY`, then `DEEPSEEK_API_KEY`, then `API_KEY`. Empty until
+   * `loadEnvFile` / a host assignment says otherwise; the private credentials
+   * file is read per request by `secrets-file.ts`, not into this field.
+   */
   apiKey: string;
   /** The persona, before the environment section. */
   systemPrompt: string;
@@ -87,7 +99,7 @@ function hostEnv(): Record<string, string> {
 }
 
 /** What the host grants, with `.env` laid over it; an empty `.env` value does not hide the host's. */
-function mergedEnv(): Record<string, string> {
+export function mergedEnvironment(): Record<string, string> {
   const merged: Record<string, string> = { ...hostEnv() };
   for (const [name, value] of Object.entries(environment)) {
     if (value.length > 0) merged[name] = value;
@@ -102,7 +114,7 @@ export function envPrefix(env: Record<string, string>): string {
 }
 
 /** The prefix of this process, fixed when the module loads. */
-export const PREFIX = envPrefix(mergedEnv());
+export const PREFIX = envPrefix(mergedEnvironment());
 
 /** A variable exactly as named, or "" when it is missing or empty. */
 function raw(env: Record<string, string>, name: string): string {
@@ -135,6 +147,9 @@ export function resolveConfig(prefix: string, env: Record<string, string>): Conf
   return {
     baseUrl: str(prefix, env, "BASE_URL", DEFAULTS.baseUrl),
     model: str(prefix, env, "MODEL", DEFAULTS.model),
+    // Explicitly chosen provider, so a host or a .env can switch endpoints
+    // without editing the shareable provider.json.
+    provider: str(prefix, env, "PROVIDER", ""),
     // Fixed three-level chain: the prefixed name, then the name a host's `.env`
     // already uses, then the bare one. `DSH_API_KEY` is not a step of its own, so
     // a host's prefix never reads a key meant for another one.
@@ -159,11 +174,11 @@ export function resolveConfig(prefix: string, env: Record<string, string>): Conf
   };
 }
 
-export const config: Config = resolveConfig(PREFIX, mergedEnv());
+export const config: Config = resolveConfig(PREFIX, mergedEnvironment());
 
 /** Re-reads every field from the environment as it is now. */
 export function refreshConfig(): void {
-  Object.assign(config, resolveConfig(PREFIX, mergedEnv()));
+  Object.assign(config, resolveConfig(PREFIX, mergedEnvironment()));
 }
 
 /** `KEY = value` pairs of a dotenv text: quotes stripped, comments dropped. */

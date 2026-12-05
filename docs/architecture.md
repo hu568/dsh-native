@@ -23,6 +23,8 @@ flowchart TB
     client["client.ts<br/>一次流式请求 + 重试"]
     sse["sse.ts<br/>纯函数：分帧 / delta / usage"]
     prov["providers.ts<br/>provider.json 解析"]
+    sec["secrets.ts<br/>引用文法 · normalizeApiKey"]
+    secf["secrets-file.ts<br/>凭据文件读写"]
     tools["tools/index.ts<br/>9 个工具的数组"]
     toolimpl["tools/*.ts<br/>每个工具一个文件"]
     exec["tools/exec.ts<br/>process.spawn"]
@@ -42,6 +44,10 @@ flowchart TB
     client --> sse
     client --> prov
     client --> cfg
+    prov --> sec
+    prov --> secf
+    ui --> secf
+    secf --> sec
     tools --> toolimpl
     toolimpl --> exec
     toolimpl --> fs
@@ -119,6 +125,8 @@ src/
   fs.ts                 FsLike（8 个方法）+ realFs + createMemoryFs
   skills.ts             技能发现：workdir / 仓库根（向上找 .git）/ home 三级
   providers.ts          provider.json：active provider → baseUrl / key / headers / models
+  secrets.ts            凭据引用的纯语义：文法、normalizeApiKey、解析优先级
+  secrets-file.ts       .credentials.yaml 的解析、行级补丁、原子写、路径
   index.ts              公开门面：宿主只 import 这一层
   tools/
     types.ts             Tool / ToolContext / Exec 契约与参数取值助手
@@ -148,7 +156,9 @@ docs/                    本目录
 | `fs.ts` | 8 个方法的抽象 + 内存实现 | 路径策略（在 `paths.ts`） |
 | `paths.ts` | 工作区 / 会话目录的推导链 | 目录创建（在 `session.ts`） |
 | `session.ts` | 一个 JSON 一个会话，整写 + rename | 何时保存（在 UI） |
-| `providers.ts` | 读 `provider.json`、按优先级解析端点 | 发请求（在 `client.ts`） |
+| `providers.ts` | 读 `provider.json`、按优先级解析端点与 key | 发请求（在 `client.ts`）、落盘凭据 |
+| `secrets.ts` | 引用文法、`normalizeApiKey`、`resolveSecret` 的层顺序 | 任何文件 I/O |
+| `secrets-file.ts` | 凭据文件的解析、行级补丁、原子写、路径推导 | 选择用哪一层（在 `secrets.ts`） |
 | `skills.ts` | 发现与解析 `SKILL.md` | 把正文塞进 system（在 UI） |
 | `ui/App.tsx` | 状态机、转录行、快捷键 | 任何协议或存储细节 |
 
@@ -158,6 +168,7 @@ docs/                    本目录
 |---|---|
 | `sdk-jsonrpc-server`、`sdk-app-startup` | 直接 `mount(Root)`，没有协议层 |
 | `llm` + `llm-deepseek` + `llm-retry` + `token-meter` | `client.ts` 一次请求 + 重试；用量在 `Agent.usage` |
+| `credentials` + `credentials-local` + `llm-pi-ai` 的 `apiKeyEnv` | `secrets.ts` + `secrets-file.ts`；`provider.json` 只写引用 |
 | `tools` + `tool-registry-native` + `tool-fs` + `persistent-bash` | `tools/index.ts` 的数组 + 每个工具一个文件 |
 | `session` + `session-projection` + `session-title` + `sessions` | `session.ts`：一个 JSON 一个会话 |
 | `system-prompt` + `working-directory` + `sandbox-policy` | `config.systemPrompt` + `paths.workdir()` + `nsh.json` |
@@ -175,13 +186,15 @@ flowchart LR
         c2["providers 缓存 + pinnedPath<br/>按 mtime 失效"]
         c3["session store 缓存<br/>目录变了才换"]
         c4["pinnedDataRoot<br/>setDataRoot() 固定数据根"]
+        c5["credentials 缓存 + pinnedPath<br/>按 mtime/size 失效"]
     end
     env["process.env，再被 .env 的非空值覆盖"] --> c1
+    c5 --> c1
     file["provider.json"] --> c2
     dir["sessionDir()"] --> c3
     c4 --> c3
 ```
 
-三处是**运行时状态**；`pinnedDataRoot` 与 `pinnedPath` 是给测试和宿主用的**固定钩子**
-（`setDataRoot` / `setProvidersFile`），传 `null` 就恢复默认。
+四处是**运行时状态**；`pinnedDataRoot`、`pinnedPath`、`setCredentialsPath` 是给测试和宿主
+用的**固定钩子**，传 `null` 就恢复默认。
 除此之外没有单例、没有事件总线、没有全局队列。

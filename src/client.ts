@@ -94,10 +94,14 @@ export async function readStream(
  * The request body the endpoint takes. The model comes from the provider
  * resolution, so a `provider.json` that names one is honored; the rest is
  * `config`, which the environment owns.
+ *
+ * The model is passed in rather than resolved here: the caller has already
+ * resolved the provider for this request, and a second, asynchronous
+ * resolution would stat the credentials file twice for one call.
  */
-export function requestBody(messages: Message[], tools: ToolSpec[]): string {
+export function requestBody(messages: Message[], tools: ToolSpec[], model: string): string {
   return JSON.stringify({
-    model: resolveProvider().model,
+    model,
     messages,
     tools: tools.length > 0 ? tools : undefined,
     tool_choice: tools.length > 0 ? "auto" : undefined,
@@ -172,10 +176,17 @@ export async function chat(
   signal?: AbortSignal,
   transport: Transport = fetchTransport,
 ): Promise<ChatResult> {
-  // The active provider may have changed on disk since the last request: one stat.
+  // The active provider may have changed on disk since the last request: one
+  // stat for provider.json, then one for the credentials file if a reference
+  // names a key. Both are cheap and both make a rotation take effect here.
   await loadProviders();
-  const provider = resolveProvider();
-  if (!provider.apiKey) throw new Error("no API key: set DEEPSEEK_API_KEY in .env, or an apiKey in provider.json");
+  const provider = await resolveProvider();
+  if (!provider.apiKey) {
+    throw new Error(
+      "no API key: put it in the credentials file, or set DEEPSEEK_API_KEY in .env," +
+        " or give the provider an apiKeyEnv / apiKey",
+    );
+  }
   // Once text has reached the screen a retry would repeat it: fail instead.
   let emitted = false;
   const report = (event: StreamEvent): void => {
@@ -185,7 +196,7 @@ export async function chat(
   for (let attempt = 0; ; attempt += 1) {
     try {
       const target = requestTarget(provider);
-      const chunks = await transport.stream(target.url, target.headers, requestBody(messages, tools), signal);
+      const chunks = await transport.stream(target.url, target.headers, requestBody(messages, tools, provider.model), signal);
       return await readStream(chunks, report);
     } catch (err) {
       if (signal?.aborted || emitted || attempt >= config.retryLimit || !retryable(err)) throw err;
