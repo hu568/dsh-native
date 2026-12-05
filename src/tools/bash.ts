@@ -1,4 +1,4 @@
-/** Runs a shell command and hands the model the tail of what it printed. */
+/** Runs a shell command and hands the model the head of what it printed, clipped. */
 
 import { config } from "../config";
 import { processExec } from "./exec";

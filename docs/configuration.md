@@ -1,0 +1,254 @@
+# 配置与 provider
+
+## 一个 config 对象
+
+所有可调项都在 `src/config.ts` 的 `config` 里，这里没有第二处配置面：
+
+```ts
+import { config, refreshConfig } from "./src/config";
+```
+
+`config` 在模块加载时从环境构建一次；`refreshConfig()` 重新读一遍并原地赋值
+（对象引用不变，所以别处持有的 `config` 也是最新的）。
+
+## 配置从哪来
+
+```mermaid
+flowchart TD
+    A["process.env<br/>（宿主授予的变量）"] --> M["mergedEnv()"]
+    B[".env<br/>（loadEnvFile 读到的）"] --> M
+    M --> C{".env 里有非空值?"}
+    C -->|"有：.env 覆盖宿主"| L["用 .env 的值"]
+    C -->|"没有，或只有空串"| K["保留宿主值"]
+    K --> P["envPrefix() → PREFIX<br/>（模块加载时算一次）"]
+    L --> P
+    P --> R["resolveConfig(PREFIX, env)<br/>纯函数"]
+    R --> X["config 对象"]
+    X -.->|"refreshConfig()"| R
+```
+
+## 环境变量全表
+
+下表写的是默认前缀 `DSH_`。
+
+| 变量 | 作用 | 默认 |
+|---|---|---|
+| `DEEPSEEK_API_KEY` | key 的兜底名 | — |
+| `DSH_MODEL` | 模型 | `deepseek-chat` |
+| `DSH_BASE_URL` | OpenAI 兼容 endpoint | `https://api.deepseek.com` |
+| `DSH_SYSTEM_PROMPT` | 人设 | 一句软件工程师 |
+| `DSH_MAX_TOKENS` | 单次回复上限 | `8192` |
+| `DSH_TEMPERATURE` | 采样温度 | `0.3` |
+| `DSH_WORKDIR` | 工具的工作目录 | 宿主数据根的上一级 |
+| `DSH_SESSION_DIR` | 会话目录 | `<数据根>/assistant/sessions` |
+| `DSH_ENV_PREFIX` | 这一进程的变量前缀 | `DSH_` |
+| `DSH_MAX_STEPS` | 一轮最多几次模型请求 | `40` |
+| `DSH_COMMAND_TIMEOUT_MS` | `bash` 超时 | `300000` |
+| `DSH_MAX_OUTPUT_LINES` | 工具输出最多保留几行 | `400` |
+| `DSH_MAX_LINE_LENGTH` | 单行最多保留几个字符 | `2000` |
+| `DSH_READ_LIMIT` | `read` 默认读几行 | `2000` |
+| `DSH_HISTORY_LIMIT` | 历史最多保留几条消息 | `200` |
+| `DSH_RETRY_LIMIT` | 请求级重试次数 | `2` |
+| `DSH_RETRY_DELAY_MS` | 重试退避基数 | `800` |
+| `DSH_WEB_SEARCH_URL` | `web_search` 的 endpoint | 空 |
+| `DSH_WEB_SEARCH_KEY` | `web_search` 的 bearer key | 空 |
+| `DSH_API_KEY` | 默认前缀下的 key；换成别的前缀它就变成 `<前缀>API_KEY`，不再是这个名字 | — |
+
+数字项解析失败（`abc`、空串）就退回默认，不报错。
+
+`.env.example` 是这张表的可复制版本。
+
+## 变量前缀
+
+宿主的多个 nsh 应用共用一份 `.env` 时，各选一个不撞名的前缀即可：
+
+```sh
+DSH_ENV_PREFIX=PRETCO_      # 之后每一项改读 PRETCO_*
+```
+
+规则：
+
+1. **前缀在模块加载时算定，一个进程一个前缀，运行中不变。**
+   换前缀请重起进程——否则一半的旋钮指向一个命名空间，另一半指向另一个。
+2. `PRETCO_MODEL` 优先，`DSH_MODEL` 仍然认（方便直接搬本仓库的 `.env`）。
+3. 没有任何前缀的名字**不是**旋钮。`MODEL` 不会被读。
+4. **key 是固定三级链**，不跟随前缀：
+
+```mermaid
+flowchart LR
+    A["&lt;前缀&gt;API_KEY"] -->|非空| K["config.apiKey"]
+    A -->|空| B["DEEPSEEK_API_KEY"]
+    B -->|非空| K
+    B -->|空| C["API_KEY"]
+    C -->|非空| K
+    C -->|空| Z["空串<br/>→ 请求前报错"]
+```
+
+注意 `DSH_API_KEY` 不是硬编码的一级，它只是「默认前缀下的 `<前缀>API_KEY`」。
+换成 `PRETCO_` 前缀后，第一级变成 `PRETCO_API_KEY`，不会再读别人家的 `DSH_API_KEY`；
+`DEEPSEEK_API_KEY` 这个通用名则始终兜底。
+
+纯函数 `resolveConfig(prefix, env)` 可以在不改进程状态的前提下试算：
+
+```ts
+resolveConfig("PRETCO_", { PRETCO_MODEL: "x" }).model;  // "x"
+```
+
+## .env
+
+nsh 的 `process.env` 每次读取都是新对象，且只读；所以 `.env` 在 `config.ts` 里合并，
+不写回环境。
+
+```ts
+await loadEnvFile(dir);   // 读 <dir>/.env，合并，refreshConfig()
+```
+
+- 解析器很小：`KEY = value`，去引号，`#` 开头整行是注释。不支持多行、变量展开。
+- **覆盖方向是 `.env` → 进程环境**：`.env` 里的非空值盖掉同名的宿主变量；
+  只有空串不覆盖，才回落到宿主值（因为一个空值通常是「忘了填」，而不是「我要置空」）。
+- 界面层（`ui/App.tsx` 的 `loadKey`）先看 `config.apiKey`：**已经有 key 就直接返回**，
+  否则依次试 `workdir()` 和它的上一级目录下的 `.env`。
+- 测试用 `applyEnv({...})` 注入，等价于读了一份 `.env`。
+
+## provider.json
+
+应用目录（其次工作目录）可以放一份可选的 `provider.json`，一次列出多个 OpenAI 兼容端点：
+
+```json
+{
+  "active": "deepseek",
+  "providers": {
+    "deepseek": {
+      "baseUrl": "https://api.deepseek.com",
+      "apiKey": "sk-...",
+      "authHeader": "authorization",
+      "headers": {},
+      "models": [{ "id": "deepseek-chat", "name": "DeepSeek Chat" }]
+    }
+  }
+}
+```
+
+| 字段 | 作用 |
+|---|---|
+| `active` | 这个进程用哪个 provider；空或缺失就是「只看环境变量」 |
+| `baseUrl` | endpoint，**不带** `/chat/completions` |
+| `apiKey` | bearer key；环境变量没给时用它 |
+| `models[]` | 模型清单，`id` 上线用、`name` 给选择器看；第一个是默认 |
+| `headers` | 额外请求头，合并到默认头上 |
+| `authHeader` | key 放哪个头，默认 `authorization` |
+
+### 优先级（逐字段，高到低）
+
+```mermaid
+flowchart TD
+    A["一个字段要解析"] --> B{"环境变量显式设了?<br/>非空且 != 内置默认"}
+    B -->|是| E1["用环境变量的值"]
+    B -->|否| C{"active provider 给了?"}
+    C -->|是| E2["用 provider.json 的值"]
+    C -->|否| E3["用内置默认"]
+```
+
+**「显式」的判定要注意**：只有当值非空**且不等于内置默认**时才算显式。
+也就是说 `DSH_MODEL=deepseek-chat` 和没写一样，provider 里的模型仍然会赢。
+这是刻意的——否则「文件和默认值恰好一样」就会被误判成用户想固定它。
+
+**key 的优先级不同**：`config.apiKey`（三级链的结果）非空就用它，provider 的
+`apiKey` 只在这条链全空时上场。
+
+**没有任何值被写回 `config`。** `client.ts` 每次组请求时问一次 `resolveProvider()`，
+环境变量的语义原样保留。
+
+### 读文件的时机
+
+```mermaid
+sequenceDiagram
+    participant C as client.chat
+    participant P as providers.ts
+    participant D as 磁盘
+    C->>P: loadProviders()
+    P->>D: stat(provider.json)
+    alt mtime 没变
+        P-->>C: 用缓存
+    else mtime 变了 / 首次
+        P->>D: readFile
+        P->>P: parseProviders()（坏了就是空文件）
+        P-->>C: 新解析结果
+    end
+    C->>P: resolveProvider()
+    P-->>C: { baseUrl, model, apiKey, headers, authHeader }
+```
+
+- `loadProviders()` 每次调用都 stat，只有 mtime 变了才重新解析。没有 watcher。
+- `resolveProvider(name?)` 是同步的：`undefined` 表示用 active，`""` 表示「没有 provider」。
+- 文件缺失、JSON 坏了、结构不对，一律回落成 `{ providers: {}, active: "" }`，**从不抛错**。
+- 有一条内建测试钉住这点：`a missing file falls back to nothing, and never throws`。
+
+### 只支持 OpenAI 兼容端点
+
+`POST {baseUrl}/chat/completions`。Anthropic 的 messages API、Google 的 generative-ai API
+是另一套线协议，要各自写一个 `Transport`，**明确不做**。
+
+```ts
+interface Transport {
+  stream(url, headers, body, signal?): Promise<AsyncIterable<string>>;
+}
+```
+
+`Transport` 是唯一的网络注入点，测试和宿主都靠它。
+
+### 切换模型会新开会话
+
+这一层做在 `ui/App.tsx`，不在循环里：
+
+```mermaid
+flowchart TD
+    A["每轮请求前"] --> B["loadProviders() → resolveProvider()"]
+    B --> C["指纹 = name | baseUrl | model"]
+    C --> D{"和上一轮一样?"}
+    D -->|是| E["继续用现有会话"]
+    D -->|否| F["agent.reset()<br/>清空 entries / current / tokens"]
+    F --> G["note: 模型已切换，已新开会话"]
+```
+
+> 旧历史带着上一个模型的 tool_call 形状，接着用容易出格式问题。
+
+## 重试
+
+`client.ts` 的重试只覆盖**请求级**失败：
+
+```mermaid
+flowchart TD
+    A["chat() 第 n 次尝试"] --> B["transport.stream + readStream"]
+    B -->|成功| OK["返回 ChatResult"]
+    B -->|抛错| C{"signal.aborted?"}
+    C -->|是| OUT["直接抛出"]
+    C -->|否| D{"已经吐过文本?"}
+    D -->|是| OUT
+    D -->|否| E{"attempt >= retryLimit?"}
+    E -->|是| OUT
+    E -->|否| F{"retryable(err)?"}
+    F -->|否| OUT
+    F -->|是| G["sleep(retryDelayMs * 2^attempt)"]
+    G --> A
+```
+
+- 可重试：HTTP 429、5xx、流在 `[DONE]` 之前断掉（`code: "EOF"`）、
+  `fetch failed` / `ECONNRESET` / `ETIMEDOUT` 一类网络错误。
+- 不重试：`AbortError`、401/403/404、坏 JSON。
+- **一旦有文本到达 UI 就不再重试**——重试会把已经显示的 token 再显示一遍。
+
+退避是 `retryDelayMs * 2^attempt`，最多 `retryLimit` 次。`signal` 中断会提前结束等待。
+
+## 代码里改配置
+
+宿主可以直接赋值，之后立即生效（下一次请求就会读到）：
+
+```ts
+import { config } from "./src/index";      // 宿主里就是它复制过去的那份门面
+config.model = "deepseek-reasoner";
+config.apiKey = await mySecretStore.get("llm");
+config.maxSteps = 12;
+```
+
+唯一不跟着变的是 `PREFIX`——它是 `const`，见上面「变量前缀」。
