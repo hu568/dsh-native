@@ -208,6 +208,7 @@ dsh-native 是 deepseek-harness `packages/bundle/sdk-minimal` 的**重写**，
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v0.1.2 | 2026-12-06 | 模型 key 移出配置：`apiKeyEnv` 引用 + 私有 `.credentials.yaml`；Command Code 端点；`resolveProvider()` 改为 async |
 | v0.1.1 | 2026-12-05 | 默认模型改为 `deepseek-flash`；测试只看 `tests/`；README 收敛为一页 |
 | v0.1.0 | 2026-12-05 | 首个公开发行：内核 + 9 工具 + 多 provider + 技能 + `docs/` |
 
