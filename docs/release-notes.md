@@ -77,7 +77,35 @@ node scripts/check-docs.mjs
 > 互相压住」足够用，但不是像素级预览——真要在本地肉眼看，用 VS Code 的
 > Markdown 预览或 GitHub 都行。
 
-## 本次发行：v0.1.0
+## 本次发行：v0.1.1
+
+v0.1.0 之后的第一轮修补：把默认模型换成 `deepseek-flash`，把测试范围收拢到本仓库，
+README 收敛成一页。没有改门面，没有改 `nsh.json` 的权限面。
+
+### 内容
+
+- **默认模型**改为 `deepseek-flash`（原 `deepseek-chat`）：`src/config.ts` 的默认值、
+  `.env.example`、`provider.json` 里的模型清单（`deepseek-flash` / `deepseek-v4-pro`）、
+  `docs/configuration.md` 一并对齐。
+- **测试只看 `tests/`**：`package.json` 的 `test` 脚本与文档里的发布流程改成
+  `nsh test tests`，不再把 `TMP/` 里别的应用自带的用例卷进来。新增 `tests/App.tsx`
+  复用根入口、`tests/nsh.json` 链接根权限清单，配置仍然只有一份。
+- **README 重写为一页入口**：删掉与 `docs/` 重复的长表，只留跑起来、结构、9 个工具、
+  配置、测试、权限、文档索引。它不再是第二份文档。
+
+### 质量
+
+| 检查 | 结果 |
+|---|---|
+| `nsh check` | 通过 |
+| `npm run test:unit` | 27 / 27 |
+| `nsh test tests` | 175 / 175 |
+| `scripts/check-docs.mjs` | 41 条内链，0 断链 |
+| `scripts/check-diagrams.mjs` | 43 张 mermaid 图，0 失败 |
+
+已知边界与上游关系同 v0.1.0，没有变化。
+
+## v0.1.0
 
 第一个公开版本。仓库此前是 `main` 上的开发历史，v0.1.0 是把它整理成
 可读、可复制、可发布的形态。
@@ -126,6 +154,7 @@ dsh-native 是 deepseek-harness `packages/bundle/sdk-minimal` 的**重写**，
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v0.1.1 | 2026-12-05 | 默认模型改为 `deepseek-flash`；测试只看 `tests/`；README 收敛为一页 |
 | v0.1.0 | 2026-12-05 | 首个公开发行：内核 + 9 工具 + 多 provider + 技能 + `docs/` |
 
 更早的提交在 git 历史里，没有对应的标签。

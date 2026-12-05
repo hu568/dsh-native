@@ -15,3 +15,6 @@ node_modules/
 # 本地计划与调研笔记，不入库
 PLAN/
 AGENTS.md
+
+# 校验工具留下的本地产物
+.resultverify/
