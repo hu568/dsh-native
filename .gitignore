@@ -1,3 +1,6 @@
+# .codeartsdoer 是 IDE 自动生成的本地目录，整体不入库
+.codeartsdoer/
+
 .nsh/
 target/
 .sessions/
@@ -9,9 +12,6 @@ target/
 TMP/
 node_modules/
 
-# IDE 本地缓存/配置（CodeArts 自动生成）
-.codeartsdoer/.codebase/
-.codeartsdoer/mem-exp-config.json
-
 # 本地计划与调研笔记，不入库
 PLAN/
+AGENTS.md

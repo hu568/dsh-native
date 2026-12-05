@@ -140,3 +140,8 @@ CI 在 `ubuntu-24.04` 上跑同样的三项，见 [`.github/workflows/test.yml`]
 [MIT](./LICENSE) © 2026 hu568
 
 上游 deepseek-harness 与本项目是重写关系（对照阅读，不含其源码分发），代码为本仓库独立实现。
+
+<sub>使用 DeepSeek Harness 构建 · Powered by dsh</sub>
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+
