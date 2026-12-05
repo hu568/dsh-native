@@ -17,6 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Node runs the kernel's pure-logic cases (tests/unit, node:test); nsh
+      # itself is installed separately, and the two do not share a runtime.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
       # The .tsx tests render through nsh's linux backend, which links GTK 4
       # and WebKitGTK 6.0 even when nothing is drawn.
       - name: Runtime libraries for nsh
@@ -32,6 +38,9 @@ jobs:
 
       - name: Type check
         run: nsh check
+
+      - name: Unit tests (Node)
+        run: npm run test:unit
 
       - name: Test
         run: nsh test

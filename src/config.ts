@@ -2,6 +2,17 @@
  * Every knob of the agent, in one object. Nothing loads plugins: what the
  * composition is, is what `config` says it is.
  *
+ * Variable names carry a prefix so a host can own a namespace of its own:
+ * `DSH_ENV_PREFIX` (read without any prefix) sets it, `DSH_` stays readable
+ * underneath for a `.env` carried over from this repo, and `DEEPSEEK_API_KEY`
+ * remains the last fallback for the key, because that is the name a host's
+ * `.env` already has.
+ *
+ * One process has one prefix, fixed when the module loads: a prefix that moved
+ * mid-run would leave half the knobs pointing at one namespace and half at
+ * another. `resolveConfig` is the pure part, so a test can ask what a prefix
+ * would do without changing this process's own.
+ *
  * nsh's `process.env` is a fresh object of the granted names on every read, so
  * nothing may be written back into it: `.env` is merged here instead.
  */
@@ -14,7 +25,7 @@ export interface Config {
   /** The chat-completions endpoint and model. */
   baseUrl: string;
   model: string;
-  /** The bearer token: `DEEPSEEK_API_KEY` (`.env` beside the app, then the process environment). */
+  /** The bearer token: the prefixed `API_KEY`, then `DEEPSEEK_API_KEY`, then `API_KEY`. */
   apiKey: string;
   /** The persona, before the environment section. */
   systemPrompt: string;
@@ -37,9 +48,32 @@ export interface Config {
   retryLimit: number;
   /** The first retry waits this long; each further one doubles it. */
   retryDelayMs: number;
-  /** Where sessions are written; empty keeps them under the app's directory. */
+  /** The web search endpoint and its key; both empty until a host sets them. */
+  webSearchUrl: string;
+  webSearchKey: string;
+  /** Where sessions are written; empty follows the host's data root. */
   sessionDir: string;
+  /** The directory the tools work in; empty follows the host's data root. */
+  workdir: string;
 }
+
+const DEFAULTS = {
+  baseUrl: "https://api.deepseek.com",
+  model: "deepseek-chat",
+  systemPrompt: "You are a helpful software engineer assistant. You edit files and run commands to solve the task.",
+  maxTokens: 8192,
+  temperature: 0.3,
+  maxSteps: 40,
+  commandTimeoutMs: 300_000,
+  maxOutputLines: 400,
+  maxLineLength: 2000,
+  readLimit: 2000,
+  historyLimit: 200,
+  retryLimit: 2,
+  retryDelayMs: 800,
+  webSearchUrl: "",
+  webSearchKey: "",
+};
 
 /** The environment as the app sees it: what the host grants, then `.env`. */
 const environment: Record<string, string> = {};
@@ -52,58 +86,84 @@ function hostEnv(): Record<string, string> {
   }
 }
 
-/** Reads `name` from `.env`, then the host, then `fallback`. */
-function str(name: string, fallback: string): string {
-  const fromFile = environment[name];
-  if (fromFile !== undefined && fromFile.length > 0) return fromFile;
-  const fromHost = hostEnv()[name];
-  return fromHost === undefined || fromHost === "" ? fallback : fromHost;
+/** What the host grants, with `.env` laid over it; an empty `.env` value does not hide the host's. */
+function mergedEnv(): Record<string, string> {
+  const merged: Record<string, string> = { ...hostEnv() };
+  for (const [name, value] of Object.entries(environment)) {
+    if (value.length > 0) merged[name] = value;
+  }
+  return merged;
 }
 
-function num(name: string, fallback: number): number {
-  const raw = str(name, "");
+/** The prefix a set of variables asks for: `DSH_ENV_PREFIX`, read without a prefix. */
+export function envPrefix(env: Record<string, string>): string {
+  const value = raw(env, "DSH_ENV_PREFIX").trim();
+  return value.length === 0 ? "DSH_" : value;
+}
+
+/** The prefix of this process, fixed when the module loads. */
+export const PREFIX = envPrefix(mergedEnv());
+
+/** A variable exactly as named, or "" when it is missing or empty. */
+function raw(env: Record<string, string>, name: string): string {
+  const value = env[name];
+  return value === undefined ? "" : value;
+}
+
+/**
+ * Reads `prefix + name`, then `DSH_ + name` (`prefix` is already that in the
+ * default case), then `fallback`.
+ */
+function str(prefix: string, env: Record<string, string>, name: string, fallback: string): string {
+  const keys = prefix === "DSH_" ? ["DSH_" + name] : [prefix + name, "DSH_" + name];
+  for (const key of keys) {
+    const value = raw(env, key);
+    if (value.length > 0) return value;
+  }
+  return fallback;
+}
+
+/** A number under the prefix, or `fallback` when it is missing or not one. */
+function num(prefix: string, env: Record<string, string>, name: string, fallback: number): number {
+  const raw = str(prefix, env, name, "");
   const value = raw.length === 0 ? NaN : Number(raw);
   return Number.isFinite(value) ? value : fallback;
 }
 
-export const config: Config = {
-  baseUrl: "https://api.deepseek.com",
-  model: "deepseek-chat",
-  apiKey: "",
-  systemPrompt: "You are a helpful software engineer assistant. You edit files and run commands to solve the task.",
-  maxTokens: 8192,
-  temperature: 0.3,
-  maxSteps: 40,
-  commandTimeoutMs: 300_000,
-  maxOutputLines: 400,
-  maxLineLength: 2000,
-  readLimit: 2000,
-  historyLimit: 200,
-  retryLimit: 2,
-  retryDelayMs: 800,
-  sessionDir: "",
-};
+/** Every knob as one set of variables reads it; pure, so a test can try a prefix. */
+export function resolveConfig(prefix: string, env: Record<string, string>): Config {
+  return {
+    baseUrl: str(prefix, env, "BASE_URL", DEFAULTS.baseUrl),
+    model: str(prefix, env, "MODEL", DEFAULTS.model),
+    // Fixed three-level chain: the prefixed name, then the name a host's `.env`
+    // already uses, then the bare one. `DSH_API_KEY` is not a step of its own, so
+    // a host's prefix never reads a key meant for another one.
+    apiKey: raw(env, prefix + "API_KEY") || raw(env, "DEEPSEEK_API_KEY") || raw(env, "API_KEY"),
+    systemPrompt: str(prefix, env, "SYSTEM_PROMPT", DEFAULTS.systemPrompt),
+    maxTokens: num(prefix, env, "MAX_TOKENS", DEFAULTS.maxTokens),
+    temperature: num(prefix, env, "TEMPERATURE", DEFAULTS.temperature),
+    maxSteps: num(prefix, env, "MAX_STEPS", DEFAULTS.maxSteps),
+    commandTimeoutMs: num(prefix, env, "COMMAND_TIMEOUT_MS", DEFAULTS.commandTimeoutMs),
+    maxOutputLines: num(prefix, env, "MAX_OUTPUT_LINES", DEFAULTS.maxOutputLines),
+    maxLineLength: num(prefix, env, "MAX_LINE_LENGTH", DEFAULTS.maxLineLength),
+    readLimit: num(prefix, env, "READ_LIMIT", DEFAULTS.readLimit),
+    historyLimit: num(prefix, env, "HISTORY_LIMIT", DEFAULTS.historyLimit),
+    retryLimit: num(prefix, env, "RETRY_LIMIT", DEFAULTS.retryLimit),
+    retryDelayMs: num(prefix, env, "RETRY_DELAY_MS", DEFAULTS.retryDelayMs),
+    // Deliberately without a default: the tool reports a missing endpoint or key
+    // as one Error result, it never guesses a service.
+    webSearchUrl: str(prefix, env, "WEB_SEARCH_URL", DEFAULTS.webSearchUrl),
+    webSearchKey: str(prefix, env, "WEB_SEARCH_KEY", DEFAULTS.webSearchKey),
+    sessionDir: str(prefix, env, "SESSION_DIR", ""),
+    workdir: str(prefix, env, "WORKDIR", ""),
+  };
+}
+
+export const config: Config = resolveConfig(PREFIX, mergedEnv());
 
 /** Re-reads every field from the environment as it is now. */
 export function refreshConfig(): void {
-  config.baseUrl = str("DSH_BASE_URL", "https://api.deepseek.com");
-  config.model = str("DSH_MODEL", "deepseek-chat");
-  config.apiKey = str("DEEPSEEK_API_KEY", "");
-  config.systemPrompt = str(
-    "DSH_SYSTEM_PROMPT",
-    "You are a helpful software engineer assistant. You edit files and run commands to solve the task.",
-  );
-  config.maxTokens = num("DSH_MAX_TOKENS", 8192);
-  config.temperature = num("DSH_TEMPERATURE", 0.3);
-  config.maxSteps = num("DSH_MAX_STEPS", 40);
-  config.commandTimeoutMs = num("DSH_COMMAND_TIMEOUT_MS", 300_000);
-  config.maxOutputLines = num("DSH_MAX_OUTPUT_LINES", 400);
-  config.maxLineLength = num("DSH_MAX_LINE_LENGTH", 2000);
-  config.readLimit = num("DSH_READ_LIMIT", 2000);
-  config.historyLimit = num("DSH_HISTORY_LIMIT", 200);
-  config.retryLimit = num("DSH_RETRY_LIMIT", 2);
-  config.retryDelayMs = num("DSH_RETRY_DELAY_MS", 800);
-  config.sessionDir = str("DSH_SESSION_DIR", "");
+  Object.assign(config, resolveConfig(PREFIX, mergedEnv()));
 }
 
 /** `KEY = value` pairs of a dotenv text: quotes stripped, comments dropped. */
@@ -123,8 +183,12 @@ export function parseDotenv(text: string): Record<string, string> {
 export async function loadEnvFile(dir: string): Promise<void> {
   const file = join(dir, ".env");
   let found: Record<string, string> = {};
-  if (await fs.exists(file)) {
-    found = parseDotenv(await fs.readFile(file, { encoding: "utf8" }));
+  try {
+    if (await fs.exists(file)) {
+      found = parseDotenv(await fs.readFile(file, { encoding: "utf8" }));
+    }
+  } catch {
+    found = {};
   }
   for (const [name, value] of Object.entries(found)) {
     if (environment[name] === undefined) environment[name] = value;
@@ -132,4 +196,8 @@ export async function loadEnvFile(dir: string): Promise<void> {
   refreshConfig();
 }
 
-refreshConfig();
+/** For tests: hands the app a set of variables, as if a `.env` had been read. */
+export function applyEnv(values: Record<string, string>): void {
+  for (const [name, value] of Object.entries(values)) environment[name] = value;
+  refreshConfig();
+}

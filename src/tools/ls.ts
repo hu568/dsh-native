@@ -6,9 +6,8 @@
  * model can walk deeper with another call now that it knows what is there.
  */
 
-import fs from "fs/promises";
-import type { Dirent } from "fs/promises";
-import { optNumber, optText, resolvePath } from "./types";
+import type { DirentLike, FsLike } from "../fs";
+import { fsOf, optNumber, optText, resolvePath } from "./types";
 import type { Tool, ToolContext } from "./types";
 import { clipHead, formatSize, MAX_BYTES, MAX_LINES } from "./clip";
 
@@ -16,12 +15,12 @@ import { clipHead, formatSize, MAX_BYTES, MAX_LINES } from "./clip";
 const DEFAULT_LIMIT = 500;
 
 /** Alphabetical, case-insensitive, as pi sorts. */
-function order(entries: Dirent[]): Dirent[] {
+function order(entries: DirentLike[]): DirentLike[] {
   return [...entries].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
 }
 
 /** One entry with pi's trailing `/` for directories; `null` when it cannot be stat'ed. */
-async function describe(dir: string, entry: Dirent): Promise<string | null> {
+async function describe(fs: FsLike, dir: string, entry: DirentLike): Promise<string | null> {
   if (entry.isDirectory()) return entry.name + "/";
   // nsh's dirents only know "directory" or not, so as pi does, every other
   // entry is stat'ed: a symlink to a directory is marked like one, and a
@@ -53,6 +52,7 @@ export const ls: Tool = {
   async run(args: Record<string, unknown>, ctx: ToolContext): Promise<string> {
     const target = resolvePath(ctx, optText(args, "path", ".") || ".");
     const limit = Math.max(1, Math.floor(optNumber(args, "limit", DEFAULT_LIMIT)));
+    const fs = fsOf(ctx);
     let info;
     try {
       info = await fs.stat(target);
@@ -60,9 +60,9 @@ export const ls: Tool = {
       throw new Error("Path not found: " + target);
     }
     if (!info.isDirectory()) throw new Error("Not a directory: " + target);
-    let entries: Dirent[];
+    let entries: DirentLike[];
     try {
-      entries = await fs.readdir(target, { withFileTypes: true });
+      entries = await fs.readdir(target);
     } catch (err) {
       throw new Error("Cannot read directory: " + (err instanceof Error ? err.message : String(err)));
     }
@@ -73,7 +73,7 @@ export const ls: Tool = {
         reachedLimit = true;
         break;
       }
-      const name = await describe(target, entry);
+      const name = await describe(fs, target, entry);
       // As pi: an entry that cannot be stat'ed is left out rather than shown wrong.
       if (name !== null) names.push(name);
     }

@@ -1,10 +1,9 @@
 /** Searches file contents, with grep when available and a plain walk otherwise. */
 
-import fs from "fs/promises";
-import type { Dirent } from "fs/promises";
 import process from "process";
 import { config } from "../config";
-import { clipLines, optString, reqString, resolvePath } from "./types";
+import type { DirentLike, FsLike } from "../fs";
+import { clipLines, fsOf, optString, reqString, resolvePath } from "./types";
 import type { Tool, ToolContext } from "./types";
 
 /** Directories never worth walking. */
@@ -28,15 +27,15 @@ function capLines(lines: string[]): string {
 }
 
 /** The pure-JavaScript search: recursive walk, RegExp per line. */
-async function searchTree(root: string, pattern: RegExp, include: string): Promise<string[]> {
+async function searchTree(fs: FsLike, root: string, pattern: RegExp, include: string): Promise<string[]> {
   const lines: string[] = [];
   const stack: string[] = [""];
   while (stack.length > 0 && lines.length < MAX_RESULTS) {
     const dir = stack.pop() as string;
     const full = dir.length === 0 ? root : root + "/" + dir;
-    let entries: Dirent[];
+    let entries: DirentLike[];
     try {
-      entries = await fs.readdir(full, { withFileTypes: true });
+      entries = await fs.readdir(full);
     } catch {
       continue;
     }
@@ -49,7 +48,7 @@ async function searchTree(root: string, pattern: RegExp, include: string): Promi
       if (include.length > 0 && !entry.name.endsWith(include.startsWith(".") ? include : "." + include)) continue;
       let text: string;
       try {
-        text = await fs.readFile(full + "/" + entry.name, { encoding: "utf8" });
+        text = await fs.readFile(full + "/" + entry.name, "utf8");
       } catch {
         continue;
       }
@@ -95,7 +94,7 @@ export const grep: Tool = {
       // No grep on this host, or it refused: the walk answers instead.
     }
     const re = new RegExp(pattern);
-    return capLines(await searchTree(root, re, include));
+    return capLines(await searchTree(fsOf(ctx), root, re, include));
   },
 };
 

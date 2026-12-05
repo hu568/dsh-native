@@ -1,7 +1,6 @@
 /** Replaces text in a file: one exact piece, or several non-overlapping pieces at once. */
 
-import fs from "fs/promises";
-import { optBoolean, reqText, reqString, resolvePath } from "./types";
+import { fsOf, optBoolean, reqText, reqString, resolvePath } from "./types";
 import type { Tool, ToolContext } from "./types";
 
 /** What to pass when neither shape has content. */
@@ -130,6 +129,7 @@ export const edit: Tool = {
     additionalProperties: false,
   },
   async run(args: Record<string, unknown>, ctx: ToolContext): Promise<string> {
+    const fs = fsOf(ctx);
     const target = resolvePath(ctx, reqString(args, "path"));
     const editsArg = args.edits;
     const hasEdits = editsArg !== undefined && editsArg !== null;
@@ -145,7 +145,7 @@ export const edit: Tool = {
       if (!Array.isArray(editsArg)) throw new Error("edits must be an array of { old_string, new_string } in " + target);
       if (editsArg.length === 0) throw new Error(NEEDS_INPUT);
       const replacements = editsArg.map((value, i) => replacementOf(value, i + 1));
-      const text = await fs.readFile(target, { encoding: "utf8" });
+      const text = await fs.readFile(target, "utf8");
       const placed = placeAll(replacements, text, target);
       await fs.writeFile(target, splice(text, placed));
       const total = placed.length;
@@ -157,7 +157,7 @@ export const edit: Tool = {
     const newString = reqText(args, "new_string");
     if (oldString.length === 0) throw new Error("old_string is empty");
     if (oldString === newString) throw new Error("old_string and new_string are identical");
-    const text = await fs.readFile(target, { encoding: "utf8" });
+    const text = await fs.readFile(target, "utf8");
     const found = count(text, oldString);
     if (found === 0) throw new Error("old_string not found in " + target);
     if (found > 1 && !replaceAll) {

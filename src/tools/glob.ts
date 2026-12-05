@@ -1,8 +1,7 @@
 /** Finds files by a glob pattern, walking the workspace itself. */
 
-import fs from "fs/promises";
-import type { Dirent } from "fs/promises";
-import { optString, reqString, resolvePath } from "./types";
+import type { DirentLike, FsLike } from "../fs";
+import { fsOf, optString, reqString, resolvePath } from "./types";
 import type { Tool, ToolContext } from "./types";
 
 /** Directories never worth descending into. */
@@ -61,15 +60,15 @@ export function globMatch(pattern: string, path: string): boolean {
 }
 
 /** Collects matching files under \`root\`, sorted, at most MAX_RESULTS. */
-async function collect(root: string, pattern: string): Promise<string[]> {
+async function collect(fs: FsLike, root: string, pattern: string): Promise<string[]> {
   const found: string[] = [];
   const stack: string[] = [""];
   while (stack.length > 0 && found.length < MAX_RESULTS) {
     const dir = stack.pop() as string;
     const full = dir.length === 0 ? root : root + "/" + dir;
-    let entries: Dirent[];
+    let entries: DirentLike[];
     try {
-      entries = await fs.readdir(full, { withFileTypes: true });
+      entries = await fs.readdir(full);
     } catch {
       continue;
     }
@@ -103,7 +102,7 @@ export const glob: Tool = {
   async run(args: Record<string, unknown>, ctx: ToolContext): Promise<string> {
     const pattern = reqString(args, "pattern").replace(/^[.][/]/, "");
     const root = resolvePath(ctx, optString(args, "dir", ".") || ".");
-    const found = await collect(root, pattern);
+    const found = await collect(fsOf(ctx), root, pattern);
     if (found.length === 0) return "(no matches)";
     const lines = found.slice(0, MAX_RESULTS);
     if (found.length >= MAX_RESULTS) lines.push("[truncated: at most " + MAX_RESULTS + " results]");

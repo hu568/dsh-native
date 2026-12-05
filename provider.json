@@ -1,0 +1,28 @@
+{
+  "active": "deepseek",
+  "providers": {
+    "deepseek": {
+      "baseUrl": "https://api.deepseek.com",
+      "models": [
+        { "id": "deepseek-chat", "name": "DeepSeek Chat" },
+        { "id": "deepseek-reasoner", "name": "DeepSeek Reasoner" }
+      ]
+    },
+    "openai": {
+      "baseUrl": "https://api.openai.com/v1",
+      "authHeader": "authorization",
+      "headers": { "openai-beta": "assistants=v2" },
+      "models": [{ "id": "gpt-4o-mini", "name": "GPT-4o mini" }]
+    },
+    "openrouter": {
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "headers": { "http-referer": "https://github.com/hu568/dsh-native", "x-title": "dsh-native" },
+      "models": [{ "id": "deepseek/deepseek-chat", "name": "DeepSeek Chat (OpenRouter)" }]
+    },
+    "ollama": {
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "apiKey": "ollama",
+      "models": [{ "id": "qwen2.5-coder:7b", "name": "Qwen 2.5 Coder (local)" }]
+    }
+  }
+}

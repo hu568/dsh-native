@@ -1,8 +1,7 @@
 /** Writes a whole file, creating its directory first. */
 
-import fs from "fs/promises";
 import { dirname } from "path";
-import { reqString, reqText, resolvePath } from "./types";
+import { fsOf, reqString, reqText, resolvePath } from "./types";
 import type { Tool, ToolContext } from "./types";
 
 export const write: Tool = {
@@ -20,6 +19,7 @@ export const write: Tool = {
   async run(args: Record<string, unknown>, ctx: ToolContext): Promise<string> {
     const target = resolvePath(ctx, reqString(args, "path"));
     const content = reqText(args, "content");
+    const fs = fsOf(ctx);
     const parent = dirname(target);
     if (parent.length > 0) await fs.mkdir(parent, { recursive: true });
     await fs.writeFile(target, content);

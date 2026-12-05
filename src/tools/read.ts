@@ -1,8 +1,7 @@
 /** Reads a text file with line numbers, a window at a time. */
 
-import fs from "fs/promises";
 import { config } from "../config";
-import { clipLines, optNumber, reqString, resolvePath } from "./types";
+import { clipLines, fsOf, optNumber, reqString, resolvePath } from "./types";
 import type { Tool, ToolContext } from "./types";
 
 /** Refuses files a context window cannot hold. */
@@ -30,6 +29,7 @@ export const read: Tool = {
     additionalProperties: false,
   },
   async run(args: Record<string, unknown>, ctx: ToolContext): Promise<string> {
+    const fs = fsOf(ctx);
     const target = resolvePath(ctx, reqString(args, "path"));
     const size = (await fs.stat(target)).size;
     if (size > MAX_BYTES) {
@@ -41,7 +41,7 @@ export const read: Tool = {
           " bytes; use offset/limit to page through the file",
       );
     }
-    const text = await fs.readFile(target, { encoding: "utf8" });
+    const text = await fs.readFile(target, "utf8");
     if (text.length === 0) return "(empty file)";
     const lines = text.split("\n");
     if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();

@@ -137,8 +137,8 @@ describe("tool_search over the static registry", () => {
   });
 });
 
-describe("the loop takes one declaration snapshot per turn", () => {
-  test("every request of a turn gets the same ToolSpec[] object", async () => {
+describe("declarations are read again before every request", () => {
+  test("a fixed specs array is reused for every request of the turn", async () => {
     const { chat, seen } = scripted([
       { content: "", toolCalls: [call("c1", "tool_search", '{"query":"read file"}')] },
       { content: "", toolCalls: [call("c2", "tool_search", '{"query":"run command"}')] },
@@ -158,13 +158,41 @@ describe("the loop takes one declaration snapshot per turn", () => {
     });
     expect(result.reason).toBe("stop");
     expect(seen).toHaveLength(3);
-    // The same array, not a rebuilt one: the loop never re-reads specs().
+    // The caller passed one array: the loop hands it back as it is.
     expect(seen[0]).toBe(seen[1]);
     expect(seen[1]).toBe(seen[2]);
     expect(seen.every((declared) => declared.length === declarations.length)).toBe(true);
     // The search result is a tool message, verbatim, and declares nothing.
     expect(messages.filter((m) => m.role === "tool").map((m) => m.tool_call_id)).toEqual(["c1", "c2"]);
     expect(String(messages.filter((m) => m.role === "tool")[0].content)).toContain("grep");
+  });
+
+  test("specsFor is read again per request, so a change reaches the next one", async () => {
+    const { chat, seen } = scripted([
+      { content: "", toolCalls: [call("c1", "tool_search", '{"query":"read file"}')] },
+      { content: "done", toolCalls: [] },
+    ]);
+    // A registry that grows after the first request: the second request of the
+    // same turn sees the new tool, which the fixed-specs form cannot do.
+    let offered: Tool[] = [...tools];
+    const messages: Message[] = [{ role: "system", content: "s" }, { role: "user", content: "u" }];
+    const { runLoop } = await import("../src/agent");
+    await runLoop({
+      messages,
+      specs: specs(offered),
+      specsFor: () => specs(offered),
+      runTool: async (name, args) => (name === "tool_search" ? toolSearch.run(args, { cwd: "." }) : ""),
+      chat: async (messages2, declared) => {
+        offered = [...offered, toolSearch];
+        return chat(messages2, declared);
+      },
+      maxSteps: 5,
+      onEvent: () => {},
+    });
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).not.toBe(seen[1]);
+    expect(seen[0].map((spec) => spec.function.name)).not.toContain("tool_search");
+    expect(seen[1].map((spec) => spec.function.name)).toContain("tool_search");
   });
 
   test("a registry push is visible to specs() only, never to the turn's snapshot", async () => {
@@ -209,5 +237,8 @@ describe("full declaration leaves nothing to discover", () => {
   test("specs() is the only source of declarations", () => {
     const names = specs().map((spec) => spec.function.name);
     expect(names).toEqual(tools.map((tool) => tool.name));
+    // A host's own set is declared the same way, and only that set.
+    const injected = specs([tools[0]]);
+    expect(injected.map((spec) => spec.function.name)).toEqual([tools[0].name]);
   });
 });

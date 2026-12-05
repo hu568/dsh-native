@@ -1,91 +1,56 @@
 import { describe, expect, test } from "nsh/test";
-import fs from "fs/promises";
-import { join } from "path";
-import { appRoot } from "../src/paths";
+import { createMemoryFs } from "../src/fs";
 import { ls } from "../src/tools/ls";
 
-const cwd = appRoot();
-
-/** A throwaway directory beside the app: nsh only grants writes under the home directory. */
-async function fixture(name: string, files: string[], dirs: string[]): Promise<string> {
-  const root = join(cwd, ".nsh-ls-test-" + name + "-" + Date.now() + "-" + Math.random().toString(16).slice(2));
-  await fs.mkdir(root, { recursive: true });
-  for (const dir of dirs) await fs.mkdir(join(root, dir), { recursive: true });
-  for (const file of files) await fs.writeFile(join(root, file), "x");
-  return root;
-}
-
-/** nsh's fs has no recursive remove: clean up entry by entry. */
-async function cleanup(root: string): Promise<void> {
-  for (const entry of await fs.readdir(root, { withFileTypes: true })) {
-    const path = join(root, entry.name);
-    if (entry.isDirectory()) await cleanup(path);
-    else await fs.unlink(path);
-  }
-  await fs.rmdir(root);
-}
+const cwd = "/work";
 
 describe("ls tool", () => {
   test("sorts alphabetically, marks directories with a trailing slash", async () => {
-    const root = await fixture("order", ["b.txt", "a.txt"], ["src", "Assets"]);
-    try {
-      const text = await ls.run({ path: root }, { cwd });
-      // Case-insensitive, so "a.txt" comes before "Assets/" ('.' sorts before 's').
-      expect(text.split("\n")).toEqual(["a.txt", "Assets/", "b.txt", "src/"]);
-    } finally {
-      await cleanup(root);
-    }
+    const fs = createMemoryFs({
+      "/work/b.txt": "x",
+      "/work/a.txt": "x",
+      "/work/src/keep.txt": "x",
+      "/work/Assets/keep.txt": "x",
+    });
+    const text = await ls.run({ path: "/work" }, { cwd, fs });
+    // Case-insensitive, so "a.txt" comes before "Assets/" ('.' sorts before 's').
+    expect(text.split("\n")).toEqual(["a.txt", "Assets/", "b.txt", "src/"]);
   });
 
   test("lists dotfiles", async () => {
-    const root = await fixture("dots", [".env", "visible.txt"], [".config"]);
-    try {
-      const text = await ls.run({ path: root }, { cwd });
-      expect(text).toContain(".env");
-      expect(text).toContain(".config/");
-      expect(text).toContain("visible.txt");
-    } finally {
-      await cleanup(root);
-    }
+    const fs = createMemoryFs({
+      "/work/.env": "x",
+      "/work/visible.txt": "x",
+      "/work/.config/keep.txt": "x",
+    });
+    const text = await ls.run({ path: "/work" }, { cwd, fs });
+    expect(text).toContain(".env");
+    expect(text).toContain(".config/");
+    expect(text).toContain("visible.txt");
   });
 
   test("honours limit and says how to get more", async () => {
-    const root = await fixture("limit", ["a", "b", "c", "d"], []);
-    try {
-      const text = await ls.run({ path: root, limit: 2 }, { cwd });
-      expect(text.split("\n").slice(0, 2)).toEqual(["a", "b"]);
-      expect(text).toContain("2 entries limit reached");
-      expect(text).toContain("Use limit=4 for more");
-    } finally {
-      await cleanup(root);
-    }
+    const fs = createMemoryFs({ "/work/a": "x", "/work/b": "x", "/work/c": "x", "/work/d": "x" });
+    const text = await ls.run({ path: "/work", limit: 2 }, { cwd, fs });
+    expect(text.split("\n").slice(0, 2)).toEqual(["a", "b"]);
+    expect(text).toContain("2 entries limit reached");
+    expect(text).toContain("Use limit=4 for more");
   });
 
   test("an empty directory says so", async () => {
-    const root = await fixture("empty", [], []);
-    try {
-      expect(await ls.run({ path: root }, { cwd })).toBe("(empty directory)");
-    } finally {
-      await cleanup(root);
-    }
+    const fs = createMemoryFs();
+    await fs.mkdir("/work/empty");
+    expect(await ls.run({ path: "/work/empty" }, { cwd, fs })).toBe("(empty directory)");
   });
 
   test("a file, and a missing path, are errors", async () => {
-    const root = await fixture("errors", ["file.txt"], []);
-    try {
-      await expect(ls.run({ path: join(root, "file.txt") }, { cwd })).rejects.toThrow("Not a directory");
-      await expect(ls.run({ path: join(root, "nope") }, { cwd })).rejects.toThrow("Path not found");
-    } finally {
-      await cleanup(root);
-    }
+    const fs = createMemoryFs({ "/work/file.txt": "x" });
+    await expect(ls.run({ path: "/work/file.txt" }, { cwd, fs })).rejects.toThrow("Not a directory");
+    await expect(ls.run({ path: "/work/nope" }, { cwd, fs })).rejects.toThrow("Path not found");
   });
 
   test("defaults to the workspace root", async () => {
-    const root = await fixture("default", ["one"], []);
-    try {
-      expect(await ls.run({}, { cwd: root })).toBe("one");
-    } finally {
-      await cleanup(root);
-    }
+    const fs = createMemoryFs({ "/work/one": "x" });
+    expect(await ls.run({}, { cwd, fs })).toBe("one");
   });
 });

@@ -6,6 +6,8 @@
 
 import { config } from "./config";
 import type { ChatResult, Message, StreamEvent, ToolCall, ToolSpec } from "./model";
+import { loadProviders, resolveProvider } from "./providers";
+import type { ResolvedProvider } from "./providers";
 import { SseParser, parseDelta, parseUsage } from "./sse";
 
 export interface Transport {
@@ -88,10 +90,14 @@ export async function readStream(
   return { content, toolCalls, usage };
 }
 
-/** The request body the endpoint takes. */
+/**
+ * The request body the endpoint takes. The model comes from the provider
+ * resolution, so a `provider.json` that names one is honored; the rest is
+ * `config`, which the environment owns.
+ */
 export function requestBody(messages: Message[], tools: ToolSpec[]): string {
   return JSON.stringify({
-    model: config.model,
+    model: resolveProvider().model,
     messages,
     tools: tools.length > 0 ? tools : undefined,
     tool_choice: tools.length > 0 ? "auto" : undefined,
@@ -100,6 +106,24 @@ export function requestBody(messages: Message[], tools: ToolSpec[]): string {
     max_tokens: config.maxTokens,
     temperature: config.temperature,
   });
+}
+
+/**
+ * The url and headers of one request: the resolved provider decides both. The
+ * key goes under `authHeader` (bearer by default); the provider's own headers
+ * are laid over the defaults, and the key last so a custom header name wins.
+ */
+function requestTarget(provider: ResolvedProvider): { url: string; headers: Record<string, string> } {
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: "text/event-stream",
+    ...provider.headers,
+  };
+  headers[provider.authHeader] = `Bearer ${provider.apiKey}`;
+  return {
+    url: `${provider.baseUrl.replace(/\/+$/, "")}/chat/completions`,
+    headers,
+  };
 }
 
 /** Whether a failed attempt is worth repeating: the endpoint's trouble, not ours. */
@@ -148,7 +172,10 @@ export async function chat(
   signal?: AbortSignal,
   transport: Transport = fetchTransport,
 ): Promise<ChatResult> {
-  if (!config.apiKey) throw new Error("no API key: set DEEPSEEK_API_KEY in .env");
+  // The active provider may have changed on disk since the last request: one stat.
+  await loadProviders();
+  const provider = resolveProvider();
+  if (!provider.apiKey) throw new Error("no API key: set DEEPSEEK_API_KEY in .env, or an apiKey in provider.json");
   // Once text has reached the screen a retry would repeat it: fail instead.
   let emitted = false;
   const report = (event: StreamEvent): void => {
@@ -157,16 +184,8 @@ export async function chat(
   };
   for (let attempt = 0; ; attempt += 1) {
     try {
-      const chunks = await transport.stream(
-        `${config.baseUrl}/chat/completions`,
-        {
-          "content-type": "application/json",
-          authorization: `Bearer ${config.apiKey}`,
-          accept: "text/event-stream",
-        },
-        requestBody(messages, tools),
-        signal,
-      );
+      const target = requestTarget(provider);
+      const chunks = await transport.stream(target.url, target.headers, requestBody(messages, tools), signal);
       return await readStream(chunks, report);
     } catch (err) {
       if (signal?.aborted || emitted || attempt >= config.retryLimit || !retryable(err)) throw err;

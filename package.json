@@ -1,0 +1,12 @@
+{
+  "name": "dsh-native",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A native coding agent built as an nsh TSX app.",
+  "scripts": {
+    "check": "nsh check",
+    "test": "nsh test",
+    "test:unit": "node --import ./tests/resolve-hook.mjs --test tests/unit/*.test.mjs"
+  }
+}

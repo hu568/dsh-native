@@ -14,8 +14,10 @@ import { Scroll, Text, View } from "nsh";
 import { dirname } from "path";
 import { Agent } from "../agent";
 import { workdir } from "../paths";
+import { skillCatalogLine } from "../skills";
 import { config, loadEnvFile } from "../config";
 import type { AgentEvent, Message } from "../model";
+import { loadProviders, resolveProvider } from "../providers";
 import * as session from "../session";
 import { firstLine, parseMarkdown } from "./markdown";
 import type { Block } from "./markdown";
@@ -63,6 +65,10 @@ export function Root() {
   let agent: Agent | null = null;
   let controller: AbortController | null = null;
   let lastPersistAt = 0;
+  /** The skill catalog text, refreshed before each turn. */
+  let skills = "";
+  /** The provider + base URL + model last used; null before the first turn. */
+  let lastEndpoint: string | null = null;
 
   const append = (value: Entry): void => {
     entries.update((list) => [...list, value]);
@@ -79,15 +85,43 @@ export function Root() {
 
   const ensureAgent = (): Agent => {
     if (agent === null) {
-      agent = new Agent(config.systemPrompt, workdir());
+      // The skill catalog is discovered once per conversation and put in front
+      // of the model by `systemFor`, so it is fresh without a rebuild and the
+      // tool can load one by name without the host naming it again.
+      agent = new Agent(config.systemPrompt, workdir(), {
+        systemFor: () => (skills.length === 0 ? config.systemPrompt : config.systemPrompt + "\n\n" + skills),
+      });
       const saved = current();
-      if (saved !== null) {
-        // Resume: the agent's history picks up where the saved one stopped.
-        agent.messages.length = 1;
-        for (const message of saved.messages) agent.messages.push(message);
-      }
+      // Resume: the agent's history picks up where the saved one stopped. A new
+      // conversation starts on a fresh agent, so `reset()` is the only way back.
+      if (saved !== null) agent.resume(saved.messages);
     }
     return agent;
+  };
+
+  /**
+   * Reads provider.json before every turn. A different provider, base URL or
+   * model than the last turn had forces a new conversation: an old history
+   * carries the previous model's tool-call shapes, which is not a thing to keep
+   * feeding a different endpoint. The reset lives here, in the UI layer,
+   * because that is the layer that knows a switch happened — the loop is not
+   * touched.
+   */
+  const syncEndpoint = async (): Promise<void> => {
+    await loadProviders();
+    const provider = resolveProvider();
+    const fingerprint = provider.name + "|" + provider.baseUrl + "|" + provider.model;
+    const label = provider.name.length > 0 ? provider.name + " · " + provider.model : provider.model;
+    if (lastEndpoint !== null && lastEndpoint !== fingerprint) {
+      if (agent !== null) agent.reset();
+      current.set(null);
+      entries.set([]);
+      tokens.set(0);
+      picker.set(null);
+      append(makeEntry("note", "模型已切换为 " + label + "，已新开会话"));
+      status.set("已切换模型，新会话");
+    }
+    lastEndpoint = fingerprint;
   };
 
   const persist = async (): Promise<void> => {
@@ -142,6 +176,13 @@ export function Root() {
     const running = (controller = new AbortController());
     try {
       await loadKey();
+      await syncEndpoint();
+      try {
+        skills = await skillCatalogLine({ workdir: workdir() });
+      } catch {
+        // A skill directory that cannot be read means no catalog, not a failed turn.
+        skills = "";
+      }
       const currentAgent = ensureAgent();
       await currentAgent.run(
         text,

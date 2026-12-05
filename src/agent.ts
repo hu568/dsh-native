@@ -6,8 +6,10 @@
 import { chat } from "./client";
 import type { Transport } from "./client";
 import { config } from "./config";
+import type { FsLike } from "./fs";
 import type { AgentEvent, ChatResult, Message, StreamEvent, ToolSpec, Usage } from "./model";
-import { runTool as executeTool, specs } from "./tools";
+import { runToolOf, specs as specsOf, tools as codingTools } from "./tools";
+import type { Tool } from "./tools/types";
 
 /** Why a turn ended, and the messages it left behind. */
 export interface LoopResult {
@@ -18,6 +20,12 @@ export interface LoopResult {
 export interface RunLoopOptions {
   messages: Message[];
   specs: ToolSpec[];
+  /**
+   * Re-reads the declarations before every request of the turn. `specs` is the
+   * one-shot form: a caller that passes this one gets a tool set that may change
+   * between steps.
+   */
+  specsFor?: () => ToolSpec[];
   runTool: (name: string, args: Record<string, unknown>) => Promise<string>;
   chat: (messages: Message[], tools: ToolSpec[], onEvent: (event: StreamEvent) => void) => Promise<ChatResult>;
   maxSteps: number;
@@ -69,7 +77,10 @@ export async function runLoop(opts: RunLoopOptions): Promise<LoopResult> {
   for (let step = 0; step < opts.maxSteps; step += 1) {
     if (signal?.aborted) return { reason: "aborted", messages };
     onEvent({ type: "step", index: step });
-    const result = await opts.chat(messages, toolSpecs, stream);
+    // Declarations are re-read per request, so a tool set that changed between
+    // steps is offered on the next request instead of at the next turn.
+    const declared = opts.specsFor === undefined ? toolSpecs : opts.specsFor();
+    const result = await opts.chat(messages, declared, stream);
     const assistant: Message = { role: "assistant", content: result.content };
     if (result.toolCalls.length > 0) assistant.tool_calls = result.toolCalls;
     messages.push(assistant);
@@ -106,23 +117,44 @@ export interface AgentOptions {
   transport?: Transport;
   /** Overrides the working directory given as the second argument. */
   cwd?: string;
+  /** The tools this conversation offers; the app's own registry when absent. */
+  tools?: Tool[];
+  /**
+   * Recomputes the system message before every request, so a host can put
+   * today's context (which day it is, what is due) in front of the model
+   * without rebuilding the agent.
+   */
+  systemFor?: (messages: Message[]) => string;
+  /** The file system the tools touch; the real one when absent. */
+  fs?: FsLike;
 }
 
 /** One conversation: the system message, the history, and the loop over it. */
 export class Agent {
   readonly messages: Message[] = [];
   private readonly system: string;
+  private readonly systemFor?: (messages: Message[]) => string;
+  private readonly tools: Tool[];
   private readonly cwd: string;
   private readonly transport?: Transport;
+  private readonly fs?: FsLike;
   private controller = new AbortController();
   private promptTokens = 0;
   private completionTokens = 0;
 
   constructor(system: string, cwd: string, options: AgentOptions = {}) {
     this.system = system;
+    this.systemFor = options.systemFor;
+    this.tools = options.tools ?? codingTools;
     this.cwd = options.cwd ?? cwd;
     this.transport = options.transport;
-    this.messages.push({ role: "system", content: system });
+    this.fs = options.fs;
+    this.messages.push({ role: "system", content: this.systemText() });
+  }
+
+  /** The system message as it is right now: the persona, or what `systemFor` makes of the history. */
+  private systemText(): string {
+    return this.systemFor === undefined ? this.system : this.systemFor(this.messages);
   }
 
   /** Aborts the request in flight and stops any further tool call. */
@@ -140,13 +172,34 @@ export class Agent {
     return this.promptTokens + this.completionTokens;
   }
 
-  /** Forgets the conversation, keeping the system message. */
+  /**
+   * Forgets the conversation, keeping the system message. A host calls this when
+   * the model changes: an old history carries the previous model's tool-call
+   * shapes, which is not a thing to keep feeding a different endpoint.
+   */
   reset(): void {
     this.controller = new AbortController();
     this.promptTokens = 0;
     this.completionTokens = 0;
     this.messages.length = 0;
-    this.messages.push({ role: "system", content: this.system });
+    this.messages.push({ role: "system", content: this.systemText() });
+  }
+
+  /**
+   * Takes over a saved conversation: the stored messages become this history.
+   * An empty history still gets a system message, so the first request is well
+   * shaped; a stored system message is replaced by the current one.
+   */
+  resume(messages: Message[]): void {
+    this.controller = new AbortController();
+    this.messages.length = 0;
+    this.messages.push({ role: "system", content: this.systemText() });
+    // A stored history may begin mid-exchange: a tool result whose call is gone
+    // is an orphan, and an endpoint refuses one.
+    let start = 0;
+    const body = messages.filter((message) => message.role !== "system");
+    while (start < body.length && body[start].role === "tool") start += 1;
+    for (const message of body.slice(start)) this.messages.push(message);
   }
 
   /** Runs one user turn, reporting every step through `onEvent`. */
@@ -159,9 +212,13 @@ export class Agent {
     try {
       const result = await runLoop({
         messages: this.messages,
-        specs: specs(),
-        runTool: (name, args) => executeTool(name, args, { cwd: this.cwd, signal: combined }),
+        specs: specsOf(this.tools),
+        specsFor: () => specsOf(this.tools),
+        runTool: (name, args) => runToolOf(this.tools, name, args, { cwd: this.cwd, signal: combined, fs: this.fs }),
         chat: async (messages, tools, stream) => {
+          // The system message is recomputed per request too: a host that puts
+          // today's context in it gets it fresh on every step of the turn.
+          if (messages.length > 0) messages[0] = { role: "system", content: this.systemText() };
           trimHistory(messages, config.historyLimit);
           const result = await chat(messages, tools, stream, combined, this.transport);
           this.addUsage(result.usage);

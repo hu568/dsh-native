@@ -1,16 +1,26 @@
-import { describe, expect, test } from "nsh/test";
-import { runLoop, trimHistory } from "../src/agent";
-import type { AgentEvent, ChatResult, Message, StreamEvent, ToolCall } from "../src/model";
+/**
+ * The loop, scripted: no network, no tools, just the contract it keeps with
+ * whoever injected `chat` and `runTool`.
+ *
+ * These files are `.mjs` on purpose: Node's type stripping only covers
+ * `.ts`/`.tsx`, and `nsh test` must not pick the migrated cases up.
+ * Run: `npm run test:unit`.
+ */
 
-function call(id: string, name: string, args: string): ToolCall {
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+
+import { runLoop, trimHistory } from "../../src/agent.ts";
+
+function call(id, name, args) {
   return { id, type: "function", function: { name, arguments: args } };
 }
 
 /** A scripted model: each entry is one response, in order. */
-function scripted(responses: ChatResult[]) {
-  const seen: Message[][] = [];
+function scripted(responses) {
+  const seen = [];
   let index = 0;
-  const chat = async (messages: Message[], _tools: unknown, onEvent: (e: StreamEvent) => void): Promise<ChatResult> => {
+  const chat = async (messages, _tools, onEvent) => {
     seen.push(messages.map((m) => ({ ...m })));
     const next = responses[index];
     index += 1;
@@ -21,13 +31,13 @@ function scripted(responses: ChatResult[]) {
   return { chat, seen };
 }
 
-const noTools = { name: "noop", description: "", parameters: { type: "object" as const, properties: {} } };
+const noTools = { name: "noop", description: "", parameters: { type: "object", properties: {} } };
 
 describe("runLoop", () => {
   test("stops when the model calls no tool", async () => {
     const { chat } = scripted([{ content: "done", toolCalls: [] }]);
-    const events: AgentEvent[] = [];
-    const messages: Message[] = [{ role: "system", content: "s" }, { role: "user", content: "u" }];
+    const events = [];
+    const messages = [{ role: "system", content: "s" }, { role: "user", content: "u" }];
     const result = await runLoop({
       messages,
       specs: [],
@@ -36,10 +46,10 @@ describe("runLoop", () => {
       maxSteps: 5,
       onEvent: (e) => events.push(e),
     });
-    expect(result.reason).toBe("stop");
-    expect(messages.map((m) => m.role)).toEqual(["system", "user", "assistant"]);
-    expect(messages[2].content).toBe("done");
-    expect(events.filter((e) => e.type === "text")).toHaveLength(1);
+    assert.equal(result.reason, "stop");
+    assert.deepEqual(messages.map((m) => m.role), ["system", "user", "assistant"]);
+    assert.equal(messages[2].content, "done");
+    assert.equal(events.filter((e) => e.type === "text").length, 1);
   });
 
   test("runs a call, answers it with a tool message, and asks again", async () => {
@@ -47,24 +57,27 @@ describe("runLoop", () => {
       { content: "", toolCalls: [call("c1", "read", '{"path":"a.txt"}')] },
       { content: "all read", toolCalls: [] },
     ]);
-    const messages: Message[] = [{ role: "user", content: "read a.txt" }];
+    const messages = [{ role: "user", content: "read a.txt" }];
     const result = await runLoop({
       messages,
       specs: [],
       runTool: async (name, args) => {
-        expect(name).toBe("read");
-        expect(args).toEqual({ path: "a.txt" });
+        assert.equal(name, "read");
+        assert.deepEqual(args, { path: "a.txt" });
         return "hello";
       },
       chat,
       maxSteps: 5,
       onEvent: () => {},
     });
-    expect(result.reason).toBe("stop");
-    expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "tool", "assistant"]);
-    expect(messages[2]).toMatchObject({ role: "tool", tool_call_id: "c1", content: "hello" });
+    assert.equal(result.reason, "stop");
+    assert.deepEqual(messages.map((m) => m.role), ["user", "assistant", "tool", "assistant"]);
+    assert.equal(messages[2].role, "tool");
+    assert.equal(messages[2].tool_call_id, "c1");
+    assert.equal(messages[2].content, "hello");
     // The second request sees the tool result.
-    expect(seen[1].at(-1)).toMatchObject({ role: "tool", content: "hello" });
+    assert.equal(seen[1].at(-1).role, "tool");
+    assert.equal(seen[1].at(-1).content, "hello");
   });
 
   test("a failing tool becomes an error result, not an exception", async () => {
@@ -72,8 +85,8 @@ describe("runLoop", () => {
       { content: "", toolCalls: [call("c1", "bash", '{"command":"boom"}')] },
       { content: "ok", toolCalls: [] },
     ]);
-    const messages: Message[] = [{ role: "user", content: "go" }];
-    const events: AgentEvent[] = [];
+    const messages = [{ role: "user", content: "go" }];
+    const events = [];
     const result = await runLoop({
       messages,
       specs: [],
@@ -84,10 +97,12 @@ describe("runLoop", () => {
       maxSteps: 5,
       onEvent: (e) => events.push(e),
     });
-    expect(result.reason).toBe("stop");
-    expect(messages[2]).toMatchObject({ role: "tool", tool_call_id: "c1", content: "Error: exit code 1" });
+    assert.equal(result.reason, "stop");
+    assert.equal(messages[2].role, "tool");
+    assert.equal(messages[2].tool_call_id, "c1");
+    assert.equal(messages[2].content, "Error: exit code 1");
     const end = events.find((e) => e.type === "tool_end");
-    expect(end).toMatchObject({ isError: true });
+    assert.equal(end?.isError, true);
   });
 
   test("bad arguments are an error result too", async () => {
@@ -95,7 +110,7 @@ describe("runLoop", () => {
       { content: "", toolCalls: [call("c1", "read", "{oops")] },
       { content: "ok", toolCalls: [] },
     ]);
-    const messages: Message[] = [{ role: "user", content: "go" }];
+    const messages = [{ role: "user", content: "go" }];
     let ran = false;
     await runLoop({
       messages,
@@ -108,9 +123,9 @@ describe("runLoop", () => {
       maxSteps: 5,
       onEvent: () => {},
     });
-    expect(ran).toBe(false);
-    expect(messages[2].role).toBe("tool");
-    expect(messages[2].content.startsWith("Error: ")).toBe(true);
+    assert.equal(ran, false);
+    assert.equal(messages[2].role, "tool");
+    assert.ok(messages[2].content.startsWith("Error: "));
   });
 
   test("several calls in one turn each get their own result", async () => {
@@ -118,8 +133,8 @@ describe("runLoop", () => {
       { content: "", toolCalls: [call("c1", "read", "{}"), call("c2", "bash", "{}")] },
       { content: "done", toolCalls: [] },
     ]);
-    const messages: Message[] = [{ role: "user", content: "go" }];
-    const order: string[] = [];
+    const messages = [{ role: "user", content: "go" }];
+    const order = [];
     await runLoop({
       messages,
       specs: [],
@@ -131,8 +146,8 @@ describe("runLoop", () => {
       maxSteps: 5,
       onEvent: () => {},
     });
-    expect(order).toEqual(["read", "bash"]);
-    expect(messages.slice(2, 4).map((m) => m.tool_call_id)).toEqual(["c1", "c2"]);
+    assert.deepEqual(order, ["read", "bash"]);
+    assert.deepEqual(messages.slice(2, 4).map((m) => m.tool_call_id), ["c1", "c2"]);
   });
 
   test("independent calls of one turn run together", async () => {
@@ -140,7 +155,7 @@ describe("runLoop", () => {
       { content: "", toolCalls: [call("c1", "read", "{}"), call("c2", "grep", "{}")] },
       { content: "done", toolCalls: [] },
     ]);
-    const messages: Message[] = [{ role: "user", content: "go" }];
+    const messages = [{ role: "user", content: "go" }];
     const started = Date.now();
     await runLoop({
       messages,
@@ -153,29 +168,29 @@ describe("runLoop", () => {
       maxSteps: 5,
       onEvent: () => {},
     });
-    expect(Date.now() - started).toBeLessThan(400);
-    expect(messages.slice(2, 4).map((m) => m.tool_call_id)).toEqual(["c1", "c2"]);
+    assert.ok(Date.now() - started < 400);
+    assert.deepEqual(messages.slice(2, 4).map((m) => m.tool_call_id), ["c1", "c2"]);
   });
 
   test("gives up after maxSteps", async () => {
-    const loopCall: ChatResult = { content: "", toolCalls: [call("c", "read", "{}")] };
+    const loopCall = { content: "", toolCalls: [call("c", "read", "{}")] };
     const { chat } = scripted([loopCall, loopCall, loopCall]);
-    const messages: Message[] = [{ role: "user", content: "go" }];
+    const messages = [{ role: "user", content: "go" }];
     const result = await runLoop({
       messages,
-      specs: [noTools] as never,
+      specs: [noTools],
       runTool: async () => "again",
       chat,
       maxSteps: 3,
       onEvent: () => {},
     });
-    expect(result.reason).toBe("max_steps");
+    assert.equal(result.reason, "max_steps");
   });
 });
 
 describe("trimHistory", () => {
   test("keeps the system message and never starts on a tool result", () => {
-    const messages: Message[] = [
+    const messages = [
       { role: "system", content: "s" },
       { role: "user", content: "u1" },
       { role: "assistant", content: "", tool_calls: [call("c1", "read", "{}")] },
@@ -184,14 +199,14 @@ describe("trimHistory", () => {
       { role: "tool", content: "r2", tool_call_id: "c2" },
     ];
     trimHistory(messages, 3);
-    expect(messages[0].role).toBe("system");
-    expect(messages[1].role).not.toBe("tool");
-    expect(messages.length).toBeLessThanOrEqual(4);
+    assert.equal(messages[0].role, "system");
+    assert.notEqual(messages[1].role, "tool");
+    assert.ok(messages.length <= 4);
   });
 
   test("leaves a short history alone", () => {
-    const messages: Message[] = [{ role: "user", content: "u" }];
+    const messages = [{ role: "user", content: "u" }];
     trimHistory(messages, 10);
-    expect(messages).toHaveLength(1);
+    assert.equal(messages.length, 1);
   });
 });

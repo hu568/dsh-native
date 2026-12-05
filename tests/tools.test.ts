@@ -1,6 +1,11 @@
 import { describe, expect, test } from "nsh/test";
+import { createMemoryFs, realFs } from "../src/fs";
 import { bash } from "../src/tools/bash";
+import { glob } from "../src/tools/glob";
+import { grep } from "../src/tools/grep";
 import { read } from "../src/tools/read";
+import { write } from "../src/tools/write";
+import { fsOf } from "../src/tools/types";
 import type { Exec } from "../src/tools/types";
 
 const cwd = ".";
@@ -32,15 +37,82 @@ describe("bash tool", () => {
   });
 });
 
+describe("tool context", () => {
+  test("falls back to the real fs when nothing is injected", () => {
+    expect(fsOf({ cwd })).toBe(realFs);
+  });
+
+  test("uses the injected fs when there is one", () => {
+    const injected = createMemoryFs();
+    expect(fsOf({ cwd, fs: injected })).toBe(injected);
+  });
+});
+
 describe("read tool", () => {
   test("numbers lines and honours offset and limit", async () => {
-    const text = await read.run({ path: "tests/loop.test.ts", offset: 1, limit: 3 }, { cwd });
+    const fs = createMemoryFs({ "/work/lines.txt": "one\ntwo\nthree\nfour\n" });
+    const text = await read.run({ path: "lines.txt", offset: 2, limit: 2 }, { cwd: "/work", fs });
     const lines = text.split("\n");
-    expect(lines[0]).toContain("1|");
-    expect(lines.length).toBeGreaterThanOrEqual(3);
+    expect(lines[0]).toBe("    2| two");
+    expect(lines[1]).toBe("    3| three");
+    expect(lines[2]).toBe("[truncated: showing lines 2-3 of 4]");
+  });
+
+  test("reads a paged window of a long file", async () => {
+    const body = Array.from({ length: 40 }, (_unused, i) => "line " + (i + 1)).join("\n");
+    const fs = createMemoryFs({ "/work/long.txt": body });
+    const text = await read.run({ path: "/work/long.txt", limit: 3 }, { cwd: "/work", fs });
+    expect(text.split("\n")).toEqual(["    1| line 1", "    2| line 2", "    3| line 3", "[truncated: showing lines 1-3 of 40]"]);
+  });
+
+  test("an empty file says so", async () => {
+    const fs = createMemoryFs({ "/work/empty.txt": "" });
+    expect(await read.run({ path: "empty.txt" }, { cwd: "/work", fs })).toBe("(empty file)");
   });
 
   test("reports a missing file as an error", async () => {
-    await expect(read.run({ path: "nope/missing.txt" }, { cwd })).rejects.toThrow();
+    const fs = createMemoryFs();
+    await expect(read.run({ path: "nope/missing.txt" }, { cwd: "/work", fs })).rejects.toThrow();
+  });
+
+  // The regression guard: without an injected fs the tool still reads the real one.
+  test("reads a real file when nothing is injected", async () => {
+    const text = await read.run({ path: "tests/fs.test.ts", limit: 1 }, { cwd: "." });
+    expect(text.startsWith("    1| ")).toBe(true);
+    expect(text).toContain("nsh/test");
+  });
+});
+
+describe("write tool", () => {
+  test("creates missing directories, then writes the whole file", async () => {
+    const fs = createMemoryFs({ "/work/keep.txt": "x" });
+    const text = await write.run({ path: "deep/new/file.txt", content: "hello" }, { cwd: "/work", fs });
+    expect(text).toBe("wrote 5 bytes to /work/deep/new/file.txt");
+    expect(await fs.readFile("/work/deep/new/file.txt", "utf8")).toBe("hello");
+  });
+});
+
+describe("grep tool", () => {
+  test("walks a memory tree, reporting path:line:text", async () => {
+    const fs = createMemoryFs({
+      "/work/src/a.ts": "const one = 1;\nconst needle = 2;\n",
+      "/work/src/deep/b.ts": "needle again\n",
+      "/work/src/skip.txt": "needle but wrong suffix\n",
+    });
+    const text = await grep.run({ pattern: "needle", path: "/work", include: ".ts" }, { cwd: "/work", fs });
+    const lines = text.split("\n").sort();
+    expect(lines).toEqual(["src/a.ts:2:const needle = 2;", "src/deep/b.ts:1:needle again"]);
+  });
+});
+
+describe("glob tool", () => {
+  test("finds files under a memory tree, sorted", async () => {
+    const fs = createMemoryFs({
+      "/work/src/a.ts": "x",
+      "/work/src/deep/b.ts": "x",
+      "/work/src/deep/c.md": "x",
+    });
+    const text = await glob.run({ pattern: "src/**/*.ts", dir: "/work" }, { cwd: "/work", fs });
+    expect(text.split("\n")).toEqual(["src/a.ts", "src/deep/b.ts"]);
   });
 });

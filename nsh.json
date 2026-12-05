@@ -4,7 +4,42 @@
   "version": "1.0.0",
   "build": 1,
   "capabilities": {
-    "network": { "hosts": ["api.deepseek.com", "*.deepseek.com"] },
+    "network": {
+      "hosts": [
+        "api.deepseek.com",
+        "*.deepseek.com",
+        "localhost",
+        "127.0.0.1",
+        "[::1]",
+        "api.openai.com",
+        "*.openai.com",
+        "openrouter.ai",
+        "*.openrouter.ai",
+        "api.moonshot.cn",
+        "*.moonshot.cn",
+        "open.bigmodel.cn",
+        "*.bigmodel.cn",
+        "dashscope.aliyuncs.com",
+        "*.dashscope.aliyuncs.com",
+        "*.volces.com",
+        "api.siliconflow.cn",
+        "*.siliconflow.cn",
+        "api.groq.com",
+        "*.groq.com",
+        "api.ollama.com",
+        "*.ollama.com",
+        "api.tavily.com",
+        "*.tavily.com",
+        "api.search.brave.com",
+        "*.brave.com",
+        "google.serper.dev",
+        "*.serper.dev",
+        "api.bing.microsoft.com",
+        "*.bing.com",
+        "serpapi.com",
+        "*.serpapi.com"
+      ]
+    },
     "fs": { "read": ["${homeDir}"], "write": ["${homeDir}"] },
     "process": { "execute": ["/bin/bash"] }
   }

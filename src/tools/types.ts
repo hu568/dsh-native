@@ -1,10 +1,19 @@
 /** The tool contract: a name, a description, a JSON Schema and a string result. */
 
 import { isAbsolute, resolve } from "path";
+import { realFs } from "../fs";
+import type { FsLike } from "../fs";
+
+/** The file system this call should touch: the injected one, or the real one. */
+export function fsOf(ctx: ToolContext): FsLike {
+  return ctx.fs ?? realFs;
+}
 
 /** Where a tool runs: relative paths resolve against \`cwd\`. */
 export interface ToolContext {
   cwd: string;
+  /** Which fs to touch; the real \`fs/promises\` when absent. */
+  fs?: FsLike;
   /** Runs a shell command; the real one when absent. */
   exec?: Exec;
   /** Aborts the tool's work when the user interrupts the turn. */

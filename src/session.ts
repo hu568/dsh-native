@@ -1,14 +1,15 @@
 /**
  * Session storage: one JSON file per session, rewritten whole and renamed into
  * place (there is no lock and no append guarantee). Every function is async and
- * lets its errors out; an empty `sessionDir` keeps sessions in memory only.
+ * lets its errors out; an empty session directory keeps sessions in memory only,
+ * which is what a host with no data root at all gets.
  */
 
 import fs from "fs/promises";
 import { join } from "path";
 import { config } from "./config";
 import type { Message } from "./model";
-import { sessionDir } from "./paths";
+import { dataDirectory, sessionDir } from "./paths";
 
 /** One saved conversation. */
 export interface SessionRecord {
@@ -172,33 +173,25 @@ export function createMemoryStore(): SessionStore {
   };
 }
 
-/** The app's data directory, or "" on a host that has none. */
-function dataDirectory(): string {
-  try {
-    const dir = process.dataDir;
-    return typeof dir === "string" ? dir.trim() : "";
-  } catch {
-    return "";
-  }
-}
-
 /**
- * Where sessions go when the config names no directory: the app's own, unless
- * the host resolves the app to the filesystem root (it does in a test bundle),
- * where nothing may be written; then under the home directory.
+ * Where sessions go when the config names no directory: the configured one
+ * (`config.sessionDir`, so `DSH_SESSION_DIR` or the host's prefix), else the
+ * host's data root, else what `paths.sessionDir()` says — and "" only when even
+ * that is unknown, which keeps the sessions in memory.
+ *
+ * The data root has to come first: checking the path fallback first is how the
+ * app used to hide its own `.sessions/` inside a host's source tree.
  */
 function defaultDir(): string {
   const configured = config.sessionDir.trim();
   if (configured.length > 0) return configured;
-  let fromPaths = "";
-  try {
-    fromPaths = sessionDir().trim();
-  } catch {
-    fromPaths = "";
-  }
-  if (fromPaths.length > 0 && fromPaths !== "/" && !fromPaths.startsWith("/.")) return fromPaths;
   const data = dataDirectory();
-  return data.length === 0 ? "" : join(data, "sessions");
+  if (data.length > 0) return join(data, "assistant", "sessions");
+  try {
+    return sessionDir().trim();
+  } catch {
+    return "";
+  }
 }
 
 /** The store for a directory: files when it is set, memory when it is empty. */
