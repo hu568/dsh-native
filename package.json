@@ -6,7 +6,7 @@
   "description": "A native coding agent built as an nsh TSX app.",
   "scripts": {
     "check": "nsh check",
-    "test": "nsh test",
+    "test": "nsh test tests",
     "test:unit": "node --import ./tests/resolve-hook.mjs --test tests/unit/*.test.mjs"
   }
 }

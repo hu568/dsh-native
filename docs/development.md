@@ -21,7 +21,7 @@ nsh run                   # 桌面窗口
 ```mermaid
 flowchart LR
     A["nsh check<br/>类型"] --> B["npm run test:unit<br/>内核 27 例"]
-    B --> C["nsh test<br/>全量 202 例"]
+    B --> C["nsh test tests<br/>项目 175 例"]
     C --> D["e2e<br/>真模型，手动"]
     D --> E["可以提交"]
 ```
@@ -29,7 +29,7 @@ flowchart LR
 ```sh
 nsh check                                     # 1. 类型检查
 npm run test:unit                             # 2. 内核单测（Node 直跑，不需要引擎）
-nsh test                                      # 3. 全量（含界面，网络打桩）
+nsh test tests                                # 3. 项目用例（含界面，网络打桩）
 nsh test --target tui tests/e2e.test.tsx      # 4. 真模型端到端（要真 key，手动跑）
 ```
 
@@ -39,15 +39,17 @@ nsh test --target tui tests/e2e.test.tsx      # 4. 真模型端到端（要真 k
 |---|---|
 | `nsh check` | 通过 |
 | `npm run test:unit` | 27 / 27 |
-| `nsh test` | 202 例，201 通过 |
+| `nsh test tests` | 175 / 175 |
 
-`nsh test` 唯一失败的是 `TMP/英语学习/nsh/vault.test.tsx`——那是嵌在仓库里的另一个
-应用自带的用例，不是本项目的。`TMP/` 已在 `.gitignore` 里，CI 上不存在这个失败。
+默认只扫描本项目的 `tests/`，不会混入 `TMP/` 等目录里的用例。`tests/App.tsx`
+复用根入口，`tests/nsh.json` 链接根权限清单，配置仍只有一份。
 
 ## 测试怎么组织的
 
 ```
 tests/
+  App.tsx                nsh test tests 的应用入口，复用根 App.tsx
+  nsh.json               根权限清单的符号链接
   unit/*.test.mjs        纯 Node，node:test，跑内核
   *.test.ts              nsh test，逻辑 + 工具 + 界面 + 网络打桩
   *.test.tsx             nsh test 的界面用例
@@ -211,7 +213,7 @@ flowchart LR
     C --> D["install nsh"]
     D --> E["nsh check"]
     E --> F["npm run test:unit"]
-    F --> G["nsh test"]
+    F --> G["nsh test tests"]
 ```
 
 Node 20 在 runner 上已弃用，别降回去。

@@ -120,13 +120,13 @@ nsh run                       # 桌面窗口里跑
 
 ```sh
 npm run test:unit                           # 内核单测，Node 直跑，不需要引擎
-nsh test                                    # 全量：循环、工具、会话、界面（网络打桩）
+nsh test tests                              # 项目用例：循环、工具、会话、界面（网络打桩）
 nsh test --target tui tests/e2e.test.tsx    # 真模型 + 真 bash，端到端
 nsh check                                   # 类型检查
 ```
 
-当前：`nsh check` 通过，`npm run test:unit` 27/27，`nsh test` 202 例 201 通过
-（唯一失败来自 `TMP/` 里嵌着的另一个应用的自带用例，`TMP/` 不入库）。
+当前：`nsh check` 通过，`npm run test:unit` 27/27，`nsh test tests` 175/175。
+默认只扫描 `tests/`，不会混入 `TMP/` 等目录里的用例。
 CI 在 `ubuntu-24.04` 上跑同样的三项，见 [`.github/workflows/test.yml`](./.github/workflows/test.yml)。
 
 ## 权限

@@ -43,4 +43,4 @@ jobs:
         run: npm run test:unit
 
       - name: Test
-        run: nsh test
+        run: nsh test tests

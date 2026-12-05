@@ -20,7 +20,7 @@ nsh 应用没有 npm 的版本解析，版本号只是给人看的。这里的�
 ```mermaid
 flowchart LR
     A["nsh check"] --> B["npm run test:unit"]
-    B --> C["nsh test"]
+    B --> C["nsh test tests"]
     C --> D["对齐版本号<br/>package.json + nsh.json"]
     D --> E["git commit"]
     E --> F["git tag -a vX.Y.Z"]
@@ -31,7 +31,7 @@ flowchart LR
 对应的命令：
 
 ```sh
-nsh check && npm run test:unit && nsh test
+nsh check && npm run test:unit && nsh test tests
 node scripts/check-docs.mjs && node scripts/check-diagrams.mjs docs
 
 # package.json 与 nsh.json 的 version 对齐，nsh.json 的 build 加一
@@ -99,10 +99,9 @@ node scripts/check-docs.mjs
 |---|---|
 | `nsh check` | 通过 |
 | `npm run test:unit` | 27 / 27 |
-| `nsh test` | 202 例，201 通过 |
+| `nsh test tests` | 175 / 175 |
 
-唯一失败的是 `TMP/英语学习/nsh/vault.test.tsx`，那是嵌在仓库里的**另一个应用**
-自带的用例；`TMP/` 在 `.gitignore` 里，CI 上不存在。CI 只跑本仓库的用例。
+测试默认只扫描 `tests/`，不会混入 `TMP/` 等目录里的用例。CI 也只跑本仓库的用例。
 
 ### 已知边界（不是待办，是边界）
 
