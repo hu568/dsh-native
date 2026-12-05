@@ -228,7 +228,7 @@ describe("the request client.ts builds", () => {
   test("with no provider.json the endpoint is the environment's, as it always was", async () => {
     await pinned();
     await loadProviders();
-    applyEnv({ DSH_BASE_URL: "https://api.deepseek.com/", DSH_MODEL: "deepseek-chat", DSH_API_KEY: "k" });
+    applyEnv({ DSH_BASE_URL: "https://api.deepseek.com/", DSH_MODEL: "deepseek-v4-pro", DSH_API_KEY: "k" });
     const seen = { url: "", headers: {} as Record<string, string>, body: "" };
     const transport: Transport = {
       async stream(url, headers, body) {
@@ -241,7 +241,7 @@ describe("the request client.ts builds", () => {
     await chat([{ role: "user", content: "hi" }], [], () => {}, undefined, transport);
     expect(seen.url).toBe("https://api.deepseek.com/chat/completions");
     expect(seen.headers["authorization"]).toBe("Bearer k");
-    expect(JSON.parse(seen.body).model).toBe("deepseek-chat");
+    expect(JSON.parse(seen.body).model).toBe("deepseek-v4-pro");
     await bare();
   });
 

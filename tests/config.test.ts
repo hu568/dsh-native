@@ -26,7 +26,7 @@ describe("resolveConfig with a prefix", () => {
   });
 
   test("an unprefixed name is not a knob", () => {
-    expect(resolveConfig("PRETCO_", { MODEL: "bare" }).model).toBe("deepseek-chat");
+    expect(resolveConfig("PRETCO_", { MODEL: "bare" }).model).toBe("deepseek-flash");
   });
 
   test("the default prefix reads DSH_ only", () => {
@@ -76,7 +76,7 @@ describe("applyEnv", () => {
     expect(config.maxSteps).toBe(3);
     expect(config.sessionDir).toBe("/sessions");
     applyEnv({ DSH_MODEL: "", DSH_MAX_STEPS: "", DSH_SESSION_DIR: "" });
-    expect(config.model).toBe("deepseek-chat");
+    expect(config.model).toBe("deepseek-flash");
     expect(config.maxSteps).toBe(40);
     expect(config.sessionDir).toBe("");
   });

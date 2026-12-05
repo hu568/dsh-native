@@ -7,7 +7,7 @@
  * ```json
  * { "active": "deepseek", "providers": { "deepseek": { "baseUrl": "https://api.deepseek.com",
  *   "apiKey": "sk-...", "authHeader": "authorization", "headers": {},
- *   "models": [{ "id": "deepseek-chat", "name": "DeepSeek Chat" }] } } }
+ *   "models": [{ "id": "deepseek-flash", "name": "DeepSeek Flash" }] } } }
  * ```
  *
  * Precedence, one field at a time: a value the environment sets explicitly

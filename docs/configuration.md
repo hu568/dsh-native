@@ -34,7 +34,7 @@ flowchart TD
 | 变量 | 作用 | 默认 |
 |---|---|---|
 | `DEEPSEEK_API_KEY` | key 的兜底名 | — |
-| `DSH_MODEL` | 模型 | `deepseek-chat` |
+| `DSH_MODEL` | 模型 | `deepseek-flash` |
 | `DSH_BASE_URL` | OpenAI 兼容 endpoint | `https://api.deepseek.com` |
 | `DSH_SYSTEM_PROMPT` | 人设 | 一句软件工程师 |
 | `DSH_MAX_TOKENS` | 单次回复上限 | `8192` |
@@ -123,7 +123,7 @@ await loadEnvFile(dir);   // 读 <dir>/.env，合并，refreshConfig()
       "apiKey": "sk-...",
       "authHeader": "authorization",
       "headers": {},
-      "models": [{ "id": "deepseek-chat", "name": "DeepSeek Chat" }]
+      "models": [{ "id": "deepseek-flash", "name": "DeepSeek Flash" }]
     }
   }
 }
@@ -150,7 +150,7 @@ flowchart TD
 ```
 
 **「显式」的判定要注意**：只有当值非空**且不等于内置默认**时才算显式。
-也就是说 `DSH_MODEL=deepseek-chat` 和没写一样，provider 里的模型仍然会赢。
+也就是说 `DSH_MODEL=deepseek-flash` 和没写一样，provider 里的模型仍然会赢。
 这是刻意的——否则「文件和默认值恰好一样」就会被误判成用户想固定它。
 
 **key 的优先级不同**：`config.apiKey`（三级链的结果）非空就用它，provider 的
@@ -246,7 +246,7 @@ flowchart TD
 
 ```ts
 import { config } from "./src/index";      // 宿主里就是它复制过去的那份门面
-config.model = "deepseek-reasoner";
+config.model = "deepseek-v4-pro";
 config.apiKey = await mySecretStore.get("llm");
 config.maxSteps = 12;
 ```

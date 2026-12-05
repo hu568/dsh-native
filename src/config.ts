@@ -59,7 +59,7 @@ export interface Config {
 
 const DEFAULTS = {
   baseUrl: "https://api.deepseek.com",
-  model: "deepseek-chat",
+  model: "deepseek-flash",
   systemPrompt: "You are a helpful software engineer assistant. You edit files and run commands to solve the task.",
   maxTokens: 8192,
   temperature: 0.3,

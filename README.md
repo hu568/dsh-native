@@ -64,7 +64,7 @@ nsh run                       # 桌面窗口里跑
 | 变量 | 作用 | 默认 |
 |---|---|---|
 | `DEEPSEEK_API_KEY` | 必填，key | — |
-| `DSH_MODEL` | 模型 | `deepseek-chat` |
+| `DSH_MODEL` | 模型 | `deepseek-flash` |
 | `DSH_BASE_URL` | 兼容 OpenAI 的 endpoint | `https://api.deepseek.com` |
 
 其余（`DSH_MAX_STEPS`、`DSH_ENV_PREFIX`、`DSH_WEB_SEARCH_URL`…）见
@@ -81,7 +81,7 @@ nsh run                       # 桌面窗口里跑
     "deepseek": {
       "baseUrl": "https://api.deepseek.com",
       "apiKey": "sk-...",
-      "models": [{ "id": "deepseek-chat", "name": "DeepSeek Chat" }]
+      "models": [{ "id": "deepseek-flash", "name": "DeepSeek Flash" }]
     }
   }
 }

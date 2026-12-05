@@ -4,8 +4,8 @@
     "deepseek": {
       "baseUrl": "https://api.deepseek.com",
       "models": [
-        { "id": "deepseek-chat", "name": "DeepSeek Chat" },
-        { "id": "deepseek-reasoner", "name": "DeepSeek Reasoner" }
+        { "id": "deepseek-flash", "name": "DeepSeek Flash" },
+        { "id": "deepseek-v4-pro", "name": "DeepSeek V4 Pro" }
       ]
     },
     "openai": {
