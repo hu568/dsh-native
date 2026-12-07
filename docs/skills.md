@@ -23,8 +23,7 @@ description: 什么时候该用这个技能，一句话说清。
 正文：步骤、约定、示例。
 ```
 
-这不是插件。技能是**纯文本说明**，只读、不加载代码、不新增权限。
-模型通过 `skill(name)` 工具按名字取正文。
+技能不是插件。它是纯文本说明，只读、不加载代码、不新增权限。模型通过 `skill(name)` 工具按名字取正文。
 
 ## 发现顺序
 
@@ -44,12 +43,11 @@ flowchart TD
     J --> K["按 name.localeCompare 排序"]
 ```
 
-最近的一份优先，同名后面的被遮蔽。对应 `SkillSource` 的
-`"workdir"` / `"repo"` / `"user"`，另有 `"explicit"` 给 `options.roots` 显式指定的根。
+最近的一份优先，同名时后面的被遮蔽。来源对应 `SkillSource` 的 `"workdir"` / `"repo"` / `"user"`，另有 `"explicit"` 给 `options.roots` 显式指定的根。
 
 ## 容错
 
-设计原则：**少几个技能，不是错误。**
+设计原则是少几个技能不算错误。
 
 ```mermaid
 flowchart LR
@@ -68,7 +66,7 @@ flowchart LR
 
 | 情况 | 行为 |
 |---|---|
-| 根目录不存在 / 不可读 | 跳过 |
+| 根目录不存在或不可读 | 跳过 |
 | 目录名以 `.` 开头 | 跳过 |
 | `SKILL.md` 缺失或不可读 | 跳过该技能 |
 | frontmatter 缺 `name` | 退回用目录名 |
@@ -77,15 +75,15 @@ flowchart LR
 
 ## frontmatter 解析
 
-只读两个顶层标量：`name` 和 `description`。**故意不引入 YAML 解析器**：
+只读两个顶层标量：`name` 和 `description`。这里不引入 YAML 解析器，规则如下：
 
 - 缩进行（`/^\s/`）属于嵌套字段，直接忽略。
 - 只认 `^([A-Za-z0-9_-]+)\s*:\s*(.*)$` 这种顶层键。
 - 值去引号；无引号的值遇到 `" #"` 就截止（YAML 注释）。
-- 没有闭合 `---` 的文件视为**没有 frontmatter**，整篇都是正文。
+- 没有闭合 `---` 的文件视为没有 frontmatter，整篇都是正文。
 - `\r\n` 统一成 `\n`。
 
-嵌套 map、列表、`allowed-tools` 这类字段一律忽略——它们不影响这个工具的行为。
+嵌套 map、列表、`allowed-tools` 这类字段一律忽略，它们不影响这个工具的行为。
 
 ## 怎么进入 system
 
@@ -124,8 +122,7 @@ Skill file: /abs/path/.agents/skills/my-skill/SKILL.md
 <正文>
 ```
 
-**目录放在最前面是有意的**：正文里的 `scripts/foo.sh`、`references/x.md`
-都是相对技能目录的，模型不用猜。
+目录放在最前面是有意的：正文里的 `scripts/foo.sh`、`references/x.md` 都是相对技能目录的，模型不用猜。
 
 ## 给宿主用
 
@@ -137,8 +134,7 @@ const catalog = catalogText(skills);        // 直接拼进 system
 const one = await findSkill("my-skill");    // 或 null
 ```
 
-要自己解析一份 `SKILL.md` 的 frontmatter，用 `parseFrontmatter(text)`——
-它在 `src/skills.ts` 里导出，**不在门面上**：门面只给宿主发现与读取技能所需的四个函数。
+要自己解析一份 `SKILL.md` 的 frontmatter，用 `parseFrontmatter(text)`。它在 `src/skills.ts` 里导出，不在门面上：门面只给宿主发现与读取技能所需的四个函数。
 
 `SkillOptions` 的四个字段都有默认值，宿主只传它要改的：
 
@@ -149,4 +145,4 @@ const one = await findSkill("my-skill");    // 或 null
 | `homeDir` | `os.homedir()`，没有就跳过 |
 | `roots` | 按上面的顺序算出来 |
 
-传 `roots` 就**完全替换**计算出来的根，仍然近的在前——测试就是这么做的。
+传 `roots` 就完全替换计算出来的根，仍然近的在前。测试就是这么做的。

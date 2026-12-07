@@ -8,8 +8,7 @@
 import { config, refreshConfig } from "./src/config";
 ```
 
-`config` 在模块加载时从环境构建一次；`refreshConfig()` 重新读一遍并原地赋值
-（对象引用不变，所以别处持有的 `config` 也是最新的）。
+`config` 在模块加载时从环境构建一次。`refreshConfig()` 重新读一遍并原地赋值，对象引用不变，所以别处持有的 `config` 也是最新的。
 
 ## 配置从哪来
 
@@ -67,13 +66,12 @@ flowchart TD
 DSH_ENV_PREFIX=PRETCO_      # 之后每一项改读 PRETCO_*
 ```
 
-规则：
+规则有四条：
 
-1. **前缀在模块加载时算定，一个进程一个前缀，运行中不变。**
-   换前缀请重起进程——否则一半的旋钮指向一个命名空间，另一半指向另一个。
-2. `PRETCO_MODEL` 优先，`DSH_MODEL` 仍然认（方便直接搬本仓库的 `.env`）。
-3. 没有任何前缀的名字**不是**旋钮。`MODEL` 不会被读。
-4. **key 是固定三级链**，不跟随前缀：
+1. 前缀在模块加载时算定，一个进程一个前缀，运行中不变。换前缀请重起进程，否则一半的旋钮指向一个命名空间，另一半指向另一个。
+2. `PRETCO_MODEL` 优先，`DSH_MODEL` 仍然认，方便直接搬本仓库的 `.env`。
+3. 没有任何前缀的名字不是旋钮。`MODEL` 不会被读。
+4. key 是固定三级链，不跟随前缀。
 
 ```mermaid
 flowchart LR
@@ -85,12 +83,9 @@ flowchart LR
     C -->|空| Z["空串<br/>→ 请求前报错"]
 ```
 
-注意 `DSH_API_KEY` 不是硬编码的一级，它只是「默认前缀下的 `<前缀>API_KEY`」。
-换成 `PRETCO_` 前缀后，第一级变成 `PRETCO_API_KEY`，不会再读别人家的 `DSH_API_KEY`；
-`DEEPSEEK_API_KEY` 这个通用名则始终兜底。
+`DSH_API_KEY` 不是硬编码的一级，它只是默认前缀下的 `<前缀>API_KEY`。换成 `PRETCO_` 前缀后，第一级变成 `PRETCO_API_KEY`，不会再读别人家的 `DSH_API_KEY`；`DEEPSEEK_API_KEY` 这个通用名则始终兜底。
 
-这条链只是**最后一层**。provider 用 `apiKeyEnv` 点名一个引用时，引用优先，
-详见下面「凭据文件与引用」。
+这条链只是最后一层。provider 用 `apiKeyEnv` 点名一个引用时，引用优先，详见下面「凭据文件与引用」。
 
 纯函数 `resolveConfig(prefix, env)` 可以在不改进程状态的前提下试算：
 
@@ -100,18 +95,15 @@ resolveConfig("PRETCO_", { PRETCO_MODEL: "x" }).model;  // "x"
 
 ## .env
 
-nsh 的 `process.env` 每次读取都是新对象，且只读；所以 `.env` 在 `config.ts` 里合并，
-不写回环境。
+nsh 的 `process.env` 每次读取都是新对象，且只读。所以 `.env` 在 `config.ts` 里合并，不写回环境。
 
 ```ts
 await loadEnvFile(dir);   // 读 <dir>/.env，合并，refreshConfig()
 ```
 
 - 解析器很小：`KEY = value`，去引号，`#` 开头整行是注释。不支持多行、变量展开。
-- **覆盖方向是 `.env` → 进程环境**：`.env` 里的非空值盖掉同名的宿主变量；
-  只有空串不覆盖，才回落到宿主值（因为一个空值通常是「忘了填」，而不是「我要置空」）。
-- 界面层（`ui/App.tsx` 的 `loadKey`）先看 `config.apiKey`：**已经有 key 就直接返回**，
-  否则依次试 `workdir()` 和它的上一级目录下的 `.env`。
+- 覆盖方向是 `.env` 覆盖进程环境：`.env` 里的非空值盖掉同名的宿主变量；只有空串不覆盖，才回落到宿主值，因为一个空值通常是「忘了填」，而不是「我要置空」。
+- 界面层（`ui/App.tsx` 的 `loadKey`）先看 `config.apiKey`，已经有 key 就直接返回，否则依次试 `workdir()` 和它的上一级目录下的 `.env`。
 - 测试用 `applyEnv({...})` 注入，等价于读了一份 `.env`。
 
 ## provider.json
@@ -136,8 +128,8 @@ await loadEnvFile(dir);   // 读 <dir>/.env，合并，refreshConfig()
 | 字段 | 作用 |
 |---|---|
 | `active` | 这个进程用哪个 provider；空或缺失就是「只看环境变量」。`DSH_PROVIDER` 可以临时盖过它 |
-| `baseUrl` | endpoint，**不带** `/chat/completions` |
-| `apiKeyEnv` | **推荐**。key 所在的变量名；每请求从凭据文件解析，其次环境变量 |
+| `baseUrl` | endpoint，不带 `/chat/completions` |
+| `apiKeyEnv` | 推荐。key 所在的变量名；每请求从凭据文件解析，其次环境变量 |
 | `apiKey` | 明文 bearer key，过渡字段；只有没写 `apiKeyEnv` 且环境里也没有 key 时才用 |
 | `models[]` | 模型清单，`id` 上线用、`name` 给选择器看；第一个是默认 |
 | `headers` | 额外请求头，合并到默认头上 |
@@ -154,11 +146,9 @@ flowchart TD
     C -->|否| E3["用内置默认"]
 ```
 
-**「显式」的判定要注意**：只有当值非空**且不等于内置默认**时才算显式。
-也就是说 `DSH_MODEL=deepseek-flash` 和没写一样，provider 里的模型仍然会赢。
-这是刻意的——否则「文件和默认值恰好一样」就会被误判成用户想固定它。
+「显式」的判定要注意：只有当值非空且不等于内置默认时才算显式。也就是说 `DSH_MODEL=deepseek-flash` 和没写一样，provider 里的模型仍然会赢。否则「文件和默认值恰好一样」就会被误判成用户想固定它。
 
-**key 的优先级不同**，而且有两条路：
+key 的优先级不同，而且有两条路：
 
 ```mermaid
 flowchart TD
@@ -174,11 +164,9 @@ flowchart TD
     F -->|否| G["空 → 请求前报错"]
 ```
 
-**写了 `apiKeyEnv` 就必须解析成功**：不会悄悄退到别人的 `DEEPSEEK_API_KEY`，
-也不会猜 ambient 凭据。这是上游 `llm-pi-ai` 的 fail-loud 规则，照搬过来了。
+写了 `apiKeyEnv` 就必须解析成功：不会悄悄退到别人的 `DEEPSEEK_API_KEY`，也不会猜 ambient 凭据。这是上游 `llm-pi-ai` 的 fail-loud 规则，照搬过来了。
 
-**没有任何值被写回 `config`。** `client.ts` 每次组请求时问一次 `resolveProvider()`，
-环境变量的语义原样保留。
+没有任何值被写回 `config`。`client.ts` 每次组请求时问一次 `resolveProvider()`，环境变量的语义原样保留。
 
 ### 读文件的时机
 
@@ -211,19 +199,15 @@ sequenceDiagram
     P-->>C: { baseUrl, model, apiKey, apiKeySource, headers, authHeader }
 ```
 
-`resolveProvider` 是 **async** 的，因为引用要落到磁盘：一次请求一次 stat，
-换 key 不重启。`requestBody(messages, tools, model)` 因此把 model 作为参数收下，
-不在自己里面二次解析。
+`resolveProvider` 是 async 的，因为引用要落到磁盘：一次请求一次 stat，换 key 不重启。`requestBody(messages, tools, model)` 因此把 model 作为参数收下，不在自己里面二次解析。
 
 - `loadProviders()` 每次调用都 stat，只有 mtime 变了才重新解析。没有 watcher。
 - `resolveProvider(name?)` 是 async 的：`undefined` 表示用 active，`""` 表示「没有 provider」。
-- 文件缺失、JSON 坏了、结构不对，一律回落成 `{ providers: {}, active: "" }`，**从不抛错**。
-- 有一条内建测试钉住这点：`a missing file falls back to nothing, and never throws`。
+- 文件缺失、JSON 坏了、结构不对，一律回落成 `{ providers: {}, active: "" }`，从不抛错。有一条内建测试钉住这点：`a missing file falls back to nothing, and never throws`。
 
 ### 只支持 OpenAI 兼容端点
 
-`POST {baseUrl}/chat/completions`。Anthropic 的 messages API、Google 的 generative-ai API
-是另一套线协议，要各自写一个 `Transport`，**明确不做**。
+请求是 `POST {baseUrl}/chat/completions`。Anthropic 的 messages API、Google 的 generative-ai API 是另一套线协议，要各自写一个 `Transport`，这里明确不做。
 
 ```ts
 interface Transport {
@@ -247,15 +231,13 @@ flowchart TD
     F --> G["note: 模型已切换，已新开会话"]
 ```
 
-> 旧历史带着上一个模型的 tool_call 形状，接着用容易出格式问题。
+旧历史带着上一个模型的 tool_call 形状，接着用容易出格式问题。
 
 ## 凭据文件与引用
 
-这一节是这次重构的重点：**配置里只留引用，值放在一份私有文件里。**
+这一节是这次重构的重点：配置里只留引用，值放在一份私有文件里。
 
-拆自上游 `deepseek-harness/packages/credentials` 与 `packages/llm/llm-pi-ai`，
-按 NSH 的约束重写：没有 cordis 服务，没有 watcher，没有跨进程锁，
-也没有引入 YAML 库或新的 npm 依赖。
+拆自上游 `deepseek-harness/packages/credentials` 与 `packages/llm/llm-pi-ai`，按 NSH 的约束重写：没有 cordis 服务，没有 watcher，没有跨进程锁，也没有引入 YAML 库或新的 npm 依赖。
 
 ### 三层职责
 
@@ -313,12 +295,11 @@ records: {}
 
 - `version` 必须是 `1`（空文件或只有注释的视为空库，不需要版本）。
 - `refs` 的键是 POSIX 标识符，值非空、单行。
-- 空值等于未设置；存空串会被拒绝（用 `unsetRef` 删）。
-- 值可以加引号（双引号走 JSON 转义，单引号里 `''` 表示一个 `'`），
-  也可以裸写，` #` 之后是注释。
+- 空值等于未设置；存空串会被拒绝，要删就用 `unsetRef`。
+- 值可以加引号（双引号走 JSON 转义，单引号里 `''` 表示一个 `'`），也可以裸写，` #` 之后是注释。
 - `records` 段按原文保留，写入 `refs` 时逐字带回。
-- 未知顶层键保留 + 告警一次，不阻断启动。
-- 解析失败是**响的**：报文件路径和行号，不回退到环境变量。
+- 未知顶层键保留并告警一次，不阻断启动。
+- 解析失败是响的：报文件路径和行号，不回退到环境变量。
 
 ### 代码里怎么用
 
@@ -332,21 +313,16 @@ const info = await describeRef("DEEPSEEK_API_KEY");
 // { configured: true, source: "stored", writable: true, masked: "sk-pr•••••abcd" }
 ```
 
-界面层在每轮发送前调一次 `loadSecrets()`：mtime/size 变了才重读，
-所以运行中改文件、下一轮就生效，不需要重启。状态栏会显示
-「密钥来源：凭据文件 / 环境变量 / config / provider.json 明文」。
+界面层在每轮发送前调一次 `loadSecrets()`：mtime 或 size 变了才重读，所以运行中改文件、下一轮就生效，不需要重启。状态栏会显示「密钥来源：凭据文件 / 环境变量 / config / provider.json 明文」。
 
 ### 权限这件事，和上游不一样
 
-上游把凭据文件当 0600 资产：不是 0600 就**拒绝加载**。
-NSH 的 `fs` 只给了 `readFile` / `writeFile` / `stat` 等，
-**没有 `chmod`，`writeFile` 也没有 mode 参数**，文件继承进程 umask（通常 0644）。
+上游把凭据文件当 0600 资产：不是 0600 就拒绝加载。NSH 的 `fs` 只给了 `readFile` / `writeFile` / `stat` 等，没有 `chmod`，`writeFile` 也没有 mode 参数，文件继承进程 umask（通常 0644）。
 
 所以这里的选择是：
 
-- 读的时候检查 mode，组/其他位有读权限时**告警一次**（写进 `loadSecrets().warnings`），
-  提示 `chmod 600`，但**不拒绝加载**——拒绝会让每个 NSH 用户都打不开应用。
-- 写入是原子 rename，但权限不变：这条边界如实写在这里，不假装。
+- 读的时候检查 mode，组或其他位有读权限时告警一次（写进 `loadSecrets().warnings`），提示 `chmod 600`，但不拒绝加载。拒绝会让每个 NSH 用户都打不开应用。
+- 写入是原子 rename，但权限不变。这条边界如实写在这里。
 
 要真正收紧，用宿主能力或系统手段：
 
@@ -364,7 +340,7 @@ chmod 600 ~/.local/share/<host>/.credentials.yaml
 
 ## 重试
 
-`client.ts` 的重试只覆盖**请求级**失败：
+`client.ts` 的重试只覆盖请求级失败：
 
 ```mermaid
 flowchart TD
@@ -382,10 +358,9 @@ flowchart TD
     G --> A
 ```
 
-- 可重试：HTTP 429、5xx、流在 `[DONE]` 之前断掉（`code: "EOF"`）、
-  `fetch failed` / `ECONNRESET` / `ETIMEDOUT` 一类网络错误。
+- 可重试：HTTP 429、5xx、流在 `[DONE]` 之前断掉（`code: "EOF"`）、`fetch failed` / `ECONNRESET` / `ETIMEDOUT` 一类网络错误。
 - 不重试：`AbortError`、401/403/404、坏 JSON。
-- **一旦有文本到达 UI 就不再重试**——重试会把已经显示的 token 再显示一遍。
+- 一旦有文本到达 UI 就不再重试，重试会把已经显示的 token 再显示一遍。
 
 退避是 `retryDelayMs * 2^attempt`，最多 `retryLimit` 次。`signal` 中断会提前结束等待。
 
@@ -400,4 +375,4 @@ config.apiKey = await mySecretStore.get("llm");
 config.maxSteps = 12;
 ```
 
-唯一不跟着变的是 `PREFIX`——它是 `const`，见上面「变量前缀」。
+唯一不跟着变的是 `PREFIX`，它是 `const`，见上面「变量前缀」。

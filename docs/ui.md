@@ -2,8 +2,7 @@
 
 ## 位置
 
-只有一个文件：`src/ui/App.tsx`（约 550 行）。它是 `src/` 下**唯一** import `nsh` 的模块，
-也是唯一知道「一次对话长什么样」的地方。
+只有一个文件：`src/ui/App.tsx`（约 550 行）。它是 `src/` 下唯一 import `nsh` 的模块，也是唯一知道「一次对话长什么样」的地方。
 
 ```tsx
 // App.tsx 根目录
@@ -22,14 +21,13 @@ mount(Root);
 | `draft` | `string` | 输入框内容 |
 | `phase` | `"idle" \| "request" \| "tool"` | 当前在做什么 |
 | `status` | `string` | 底部状态栏 |
-| `current` | `SessionRecord \| null` | 当前会话（null = 未保存） |
-| `picker` | `SessionSummary[] \| null` | 会话选择器（null = 关闭） |
+| `current` | `SessionRecord \| null` | 当前会话（null 表示未保存） |
+| `picker` | `SessionSummary[] \| null` | 会话选择器（null 表示关闭） |
 | `tokens` | `number` | 累计 token |
 
-模块级（不进 signal，因为它们不直接画）：
-`agent`、`controller`、`lastPersistAt`、`skills`、`lastEndpoint`。
+下面这些是模块级变量，不进 signal，因为它们不直接参与绘制：`agent`、`controller`、`lastPersistAt`、`skills`、`lastEndpoint`。
 
-转录只画最后 `SHOWN = 200` 行：历史再长，屏幕上也只有一屏的量。
+转录只画最后 `SHOWN = 200` 行，历史再长，屏幕上也只有一屏的量。
 
 ```mermaid
 stateDiagram-v2
@@ -57,7 +55,7 @@ interface Entry {
 }
 ```
 
-## AgentEvent → Entry 的映射
+## AgentEvent 到 Entry 的映射
 
 ```mermaid
 flowchart LR
@@ -82,7 +80,7 @@ flowchart LR
 
 | 事件 | 动作 |
 |---|---|
-| `text` | 追加到**最后一条 assistant 行**；没有就新建一行 |
+| `text` | 追加到最后一条 assistant 行；没有就新建一行 |
 | `tool_start` | `phase = "tool"`，压一条 `kind: "tool"`、`result: false` 的行，参数取首行前 60 字符 |
 | `tool_end` | `phase = "request"`，压一条 `result: true` 的行；`persistSoon()` |
 | `done` / `error` | 压一条 `error` 行 |
@@ -90,10 +88,9 @@ flowchart LR
 | `done` / `max_steps` | 压一条「已达到步数上限」note |
 | `step` | 不画，只驱动阶段 |
 
-`appendText` 刻意不「每 token 一行」：它替换数组最后一个元素，
-把增量拼进同一条 assistant 行。
+`appendText` 不做「每 token 一行」：它替换数组最后一个元素，把增量拼进同一条 assistant 行。
 
-## 反应式的坑（重要）
+## 反应式的坑
 
 ```tsx
 <Each of={visible()} key={(item) => item.id}>
@@ -101,7 +98,7 @@ flowchart LR
 </Each>
 ```
 
-子组件拿到的是**accessor**（`item` 是函数），不是值。
+子组件拿到的是 accessor（`item` 是函数），不是值。
 
 ```mermaid
 flowchart TD
@@ -123,8 +120,7 @@ effect(() => {
 });
 ```
 
-只读 `length` 是有意的：读整个数组会让 effect 在每次内容变化时都跑，
-而长度变化足够表达「多了一行内容」。`animated: false` 是为了不在流式时抖。
+只读 `length` 是有意的：读整个数组会让 effect 在每次内容变化时都跑，而长度变化足够表达「多了一行内容」。`animated: false` 是为了不在流式时抖。
 
 ## 快捷键
 
@@ -136,7 +132,7 @@ keymap.bind("ctrl+p", togglePicker,  { when: "always", overFocused: true });
 keymap.bind("escape", closePicker,   { when: "always", overFocused: true });
 ```
 
-`when: "always"` + `overFocused: true` 很关键：输入框有焦点时快捷键仍然有效。
+`when: "always"` 加 `overFocused: true` 很关键：输入框有焦点时快捷键仍然有效。
 
 | 键 | 作用 |
 |---|---|
@@ -144,10 +140,10 @@ keymap.bind("escape", closePicker,   { when: "always", overFocused: true });
 | `Ctrl+O` | 中断当前轮 |
 | `Ctrl+N` | 新会话 |
 | `Ctrl+L` | 载入最近保存的会话 |
-| `Ctrl+P` | 打开/关闭会话选择器 |
+| `Ctrl+P` | 打开或关闭会话选择器 |
 | `Esc` | 关闭选择器 |
 
-`Ctrl+N` / `Ctrl+L` / `Ctrl+P` 在忙碌时**直接返回**，不会打断在途的轮。
+`Ctrl+N` / `Ctrl+L` / `Ctrl+P` 在忙碌时直接返回，不会打断在途的轮。
 
 ## send() 的顺序
 
@@ -178,12 +174,11 @@ sequenceDiagram
     UI->>UI: persist()
 ```
 
-`reset()` 必须在 `ensureAgent()` **之前**：`ensureAgent()` 会拿当前会话 `resume()`，
-先 reset 才不会被旧历史又填回去。
+`reset()` 必须在 `ensureAgent()` 之前：`ensureAgent()` 会拿当前会话 `resume()`，先 reset 才不会被旧历史又填回去。
 
 ## 会话选择器
 
-`picker` 非 null 时，选择器**替换**转录区域而不是叠在上面。
+`picker` 非 null 时，选择器替换转录区域，不是叠在上面。
 
 ```mermaid
 sequenceDiagram
@@ -203,9 +198,7 @@ sequenceDiagram
     UI->>UI: picker.set(null)
 ```
 
-每行是 `testID={"session-" + id}` 的 `role="button"`，点按即载入。
-载入时会 `agent = null`，让下一次 `ensureAgent()` 用 `resume()` 重建历史——
-这也和 `Ctrl+L` 共用同一条路径。
+每行是 `testID={"session-" + id}` 的 `role="button"`，点按即载入。载入时会 `agent = null`，让下一次 `ensureAgent()` 用 `resume()` 重建历史，这也和 `Ctrl+L` 共用同一条路径。
 
 ## 视觉
 
@@ -217,12 +210,10 @@ colors = { background: "#0d1117", foreground: "#e6edf3", muted: "#8b949e",
 fontSizes = { small: 12, body: 13, title: 14 }
 ```
 
-`src/ui/markdown.ts` 是够用的分块器：代码围栏、标题、列表项、普通文本，
-一行一块，**不做行内解析、不做嵌套**。
+`src/ui/markdown.ts` 是够用的分块器：代码围栏、标题、列表项、普通文本，一行一块，不做行内解析，也不做嵌套。
 
 ## 测试用的 testID
 
 界面用例依赖这些 id，改动会破坏 `tests/ui.test.tsx` / `ux.test.tsx` / `stream.test.tsx`：
 
-`prompt`、`conversation`、`status`、`phase`、`usage`、`session`、`workdir`、
-`session-picker`、`session-<id>`。
+`prompt`、`conversation`、`status`、`phase`、`usage`、`session`、`workdir`、`session-picker`、`session-<id>`。

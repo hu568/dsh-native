@@ -2,16 +2,12 @@
 
 ## 出发点
 
-dsh-native 是 deepseek-harness 的 `packages/bundle/sdk-minimal` 在 Native Shell 上的重写。
-它保留了循环语义、工具声明和消息形状，去掉的是外面那一圈脚手架：没有 cordis 依赖树、
-没有 JSON-RPC 服务端、没有插件注册表、没有 MCP 宿主。
+dsh-native 是 deepseek-harness 的 `packages/bundle/sdk-minimal` 在 Native Shell 上的重写。循环语义、工具声明和消息形状都保留下来，去掉的是外面那一圈脚手架：没有 cordis 依赖树，没有 JSON-RPC 服务端，没有插件注册表，没有 MCP 宿主。
 
 少掉这些之后，剩下的两条边界定义了整个项目：
 
-1. **内核不 import 界面 API。** `src/` 下只有 `ui/App.tsx` 碰 `nsh`。
-   其余模块（循环、SSE、裁剪、工具、会话）都能用 Node 直接跑。
-2. **权限面只有一处。** `nsh.json` 的 `capabilities` 是外部世界的全部边界，
-   代码里不存在第二套沙箱策略。
+1. 内核不 import 界面 API。`src/` 下只有 `ui/App.tsx` 碰 `nsh`，循环、SSE、裁剪、工具、会话这些模块都能用 Node 直接跑。
+2. 权限面只有一处。`nsh.json` 的 `capabilities` 是外部世界的全部边界，代码里不存在第二套沙箱策略。
 
 ## 模块图
 
@@ -60,8 +56,7 @@ flowchart TB
     skills --> paths
 ```
 
-依赖方向单向：`ui → agent → tools/client → config/paths/fs`。
-没有循环依赖：`tools/` 不 import `agent`，`client` 不 import `agent`。
+依赖方向是单向的：`ui → agent → tools/client → config/paths/fs`。没有循环依赖，`tools/` 不 import `agent`，`client` 也不 import `agent`。
 
 ## 一条消息的完整旅程
 
@@ -106,9 +101,7 @@ sequenceDiagram
     S-->>UI: 写入 <id>.json
 ```
 
-关键点：**每一次对模型的请求都会重新走一遍 `resolveProvider()` 和 `specsFor()`**，
-所以中途改 `provider.json` 或换工具集，下一请求就能看到。这是刻意的——
-`Agent` 的构造参数只是一份初始值，不是快照。
+每一次对模型的请求都会重新走一遍 `resolveProvider()` 和 `specsFor()`，所以中途改 `provider.json` 或换工具集，下一个请求就能看到。`Agent` 的构造参数只是一份初始值，不是快照。
 
 ## 目录结构
 
@@ -175,26 +168,19 @@ docs/                    本目录
 | `compaction-basic` + `image-offload` | `agent.ts` 的 `trimHistory`（保留 system，不拆散 tool 配对） |
 | `pty` + `terminal-bash` | `process.spawn`（nsh 没有 PTY，用一次性命令 + 超时等价） |
 
-## 运行时的三张「全局表」
+## 进程级的可变状态
 
-整个进程只有三处可变全局状态，读代码时记住它们就不会迷路：
+整个进程只有下面几处可变全局状态，读代码时认准它们就不会迷路。
 
-```mermaid
-flowchart LR
-    subgraph G["进程级可变状态"]
-        c1["config<br/>refreshConfig() 整体重读"]
-        c2["providers 缓存 + pinnedPath<br/>按 mtime 失效"]
-        c3["session store 缓存<br/>目录变了才换"]
-        c4["pinnedDataRoot<br/>setDataRoot() 固定数据根"]
-        c5["credentials 缓存 + pinnedPath<br/>按 mtime/size 失效"]
-    end
-    env["process.env，再被 .env 的非空值覆盖"] --> c1
-    c5 --> c1
-    file["provider.json"] --> c2
-    dir["sessionDir()"] --> c3
-    c4 --> c3
-```
+| 状态 | 位置 | 失效方式 |
+|---|---|---|
+| `config` | `config.ts` | `refreshConfig()` 整体重读，对象引用不变 |
+| providers 缓存 | `providers.ts` | 每次调用 stat `provider.json`，mtime 变了才重新解析 |
+| credentials 缓存 | `secrets-file.ts` | 每次调用 stat `.credentials.yaml`，mtime 或 size 变了才重读 |
+| session store 缓存 | `session.ts` | 目录变了才换 store |
+| `pinnedDataRoot` | `paths.ts` | `setDataRoot()` 固定，传 `null` 恢复默认 |
+| `pinnedPath` | `providers.ts` / `secrets-file.ts` | 测试与宿主用来固定文件路径 |
 
-四处是**运行时状态**；`pinnedDataRoot`、`pinnedPath`、`setCredentialsPath` 是给测试和宿主
-用的**固定钩子**，传 `null` 就恢复默认。
-除此之外没有单例、没有事件总线、没有全局队列。
+前四项是运行时状态，后两项是给测试和宿主用的固定钩子。除此之外没有单例、没有事件总线、没有全局队列。
+
+`config` 的值来自 `process.env`，再被 `.env` 里的非空值覆盖；`pinnedDataRoot` 决定 `sessionDir()` 的推导起点。

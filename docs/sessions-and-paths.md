@@ -2,7 +2,7 @@
 
 ## 会话存储
 
-一个会话 = 一个 JSON 文件。
+一个会话就是一个 JSON 文件。
 
 ```ts
 interface SessionRecord {
@@ -31,8 +31,7 @@ interface SessionStore {
 | `createFileStore(dir)` | `dir` 非空 | 一个 `<id>.json` 一个会话 |
 | `createMemoryStore()` | `dir` 为空 | 进程内 `Map`，重启即丢 |
 
-门面还导出 `createSessionStore(dir?)`、`store()`、`save` / `load` / `list` / `latest`
-这几个便捷函数，它们跟着当前配置的目录走。
+门面还导出 `createSessionStore(dir?)`、`store()` 以及 `save` / `load` / `list` / `latest` 这几个便捷函数，它们跟着当前配置的目录走。
 
 ```mermaid
 flowchart TD
@@ -50,7 +49,7 @@ flowchart TD
     M --> SAVED
 ```
 
-### 写入是整文件 + rename
+### 写入是整文件加 rename
 
 ```ts
 await fs.writeFile(tmp, JSON.stringify(session, null, 2));
@@ -75,27 +74,21 @@ sequenceDiagram
     end
 ```
 
-nsh 没有文件锁，也没有 append 保证，所以**不追加、不增量写**。
-写入不是崩溃安全的原子事务——这是一条已知边界，不是 bug。
+nsh 没有文件锁，也没有 append 保证，所以不追加、不增量写。写入不是崩溃安全的原子事务，这是一条已知边界。
 
 ### 读取是校验过的
 
-`toRecord` 会逐字段检查：`id` / `title` 是字符串，时间戳是数字，`messages` 是数组，
-每条消息有字符串 `role` 和 `content`。任何一条不符就抛 `TypeError`，
-而不是把坏数据交给模型。
+`toRecord` 会逐字段检查：`id` / `title` 是字符串，时间戳是数字，`messages` 是数组，每条消息有字符串 `role` 和 `content`。任何一条不符就抛 `TypeError`，而不是把坏数据交给模型。
 
-`list()` 会跳过 `.json.tmp` 残留文件；坏的 `<id>.json` 会让 `list()` 抛错
-（这是刻意的：宁可让宿主看见损坏，也不要悄悄吞掉一个会话）。
+`list()` 会跳过 `.json.tmp` 残留文件。坏的 `<id>.json` 会让 `list()` 抛错，这是有意的：宁可让宿主看见损坏，也不要悄悄吞掉一个会话。
 
 ### id 就是文件名
 
-`/^[A-Za-z0-9_-]{1,128}$/`，不符合直接抛 `invalid session id`。
-这条校验是路径穿越的唯一防线，别绕过它。
+`/^[A-Za-z0-9_-]{1,128}$/`，不符合直接抛 `invalid session id`。这条校验是路径穿越的唯一防线，不要绕过它。
 
 ### 标题
 
-`titleFor(messages)`：第一条 `user` 消息里第一个非空行，超过 60 字符截断加 `…`；
-一条用户消息都没有就是 `"新会话"`。
+`titleFor(messages)` 取第一条 `user` 消息里第一个非空行，超过 60 字符截断并加 `…`；一条用户消息都没有就是 `"新会话"`。
 
 ### 界面层的保存节奏
 
@@ -113,14 +106,13 @@ sequenceDiagram
     UI->>S: persist()（进轮必存一次）
 ```
 
-- **每个工具结果之后**尝试保存，但最多每 `2000ms` 一次（`PERSIST_EVERY_MS`），
-  免得拖慢流式输出。
-- **一轮结束时**必定保存一次。
+- 每个工具结果之后尝试保存，但最多每 `2000ms` 一次（`PERSIST_EVERY_MS`），免得拖慢流式输出。
+- 一轮结束时必定保存一次。
 - 保存失败只写状态栏（`会话保存失败：…`），不影响对话。
 
 ## 路径推导
 
-三个函数，三条链，都在 `src/paths.ts`。
+三个函数、三条链，都在 `src/paths.ts`。
 
 ```mermaid
 flowchart TD
@@ -136,17 +128,11 @@ flowchart TD
     end
 ```
 
-`dataDirectory()` 就是 `process.dataDir`，没有就是 `""`。测试或「被宿主收走了
-process 权限」的宿主可以用 `setDataRoot(dir)` 固定，传 `null` 恢复。
+`dataDirectory()` 就是 `process.dataDir`，没有就是 `""`。测试或被宿主收走了 `process` 权限的宿主可以用 `setDataRoot(dir)` 固定，传 `null` 恢复。
 
-`nsh test`（`process.dataDir` 为 `null`）与 web 目标都没有数据根，
-所以那里的会话落在 `<appRoot>/.sessions`——这就是为什么仓库里有一个 `.sessions/`
-（已被 `.gitignore` 忽略）。
+`nsh test`（`process.dataDir` 为 `null`）与 web 目标都没有数据根，所以那里的会话落在 `<appRoot>/.sessions`。这就是为什么仓库里有一个 `.sessions/`，它已被 `.gitignore` 忽略。
 
-`appRoot()` 从 `import.meta.url` 推：`file:` 与 `asset:` 两种 URL 都会先解码成原生路径。
-打包产物如果没有自己的目录（合成根解析成 `/`），`appRoot()` 返回 `""`——
-`/` 不是任何人的应用目录。`modulePath(url)` 单独暴露，因为 web 目标的 `asset://`
-前缀和桌面端的 `file://` 不一样。
+`appRoot()` 从 `import.meta.url` 推：`file:` 与 `asset:` 两种 URL 都会先解码成原生路径。打包产物如果没有自己的目录（合成根解析成 `/`），`appRoot()` 返回 `""`，因为 `/` 不是任何人的应用目录。`modulePath(url)` 单独暴露，因为 web 目标的 `asset://` 前缀和桌面端的 `file://` 不一样。
 
 ## 复制进宿主之后会发生什么
 
@@ -164,11 +150,8 @@ flowchart LR
     R2 -->|process.dataDir 出现| H2
 ```
 
-1. `process.dataDir` 存在（桌面应用都有），于是 `workdir()` 变成数据根的上一级，
-   `sessionDir()` 变成 `<数据根>/assistant/sessions`。
-2. **源码树里不再出现 `.sessions/`**，除非宿主显式设了 `DSH_SESSION_DIR`。
-3. **已有的 `.sessions/` 不会自动迁移。** 迁移与否是宿主的决定。
-   要搬就自己把 `<appRoot>/.sessions/*.json` 拷到新目录，文件格式一样。
+1. `process.dataDir` 存在（桌面应用都有），于是 `workdir()` 变成数据根的上一级，`sessionDir()` 变成 `<数据根>/assistant/sessions`。
+2. 源码树里不再出现 `.sessions/`，除非宿主显式设了 `DSH_SESSION_DIR`。
+3. 已有的 `.sessions/` 不会自动迁移，迁移与否是宿主的决定。要搬就自己把 `<appRoot>/.sessions/*.json` 拷到新目录，文件格式一样。
 
-`tests/paths.test.ts` 的 `saves under <data root>/assistant/sessions, not in the app's tree`
-就是钉这条行为的。
+`tests/paths.test.ts` 里的 `saves under <data root>/assistant/sessions, not in the app's tree` 钉的就是这条行为。

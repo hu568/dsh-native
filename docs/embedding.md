@@ -1,7 +1,6 @@
 # 嵌入指南
 
-把 dsh-native 的内核搬进另一个 nsh 应用。它不是 npm 包——nsh 应用的依赖就是源码，
-所以集成方式是**复制**。
+把 dsh-native 的内核搬进另一个 nsh 应用。它不是 npm 包，nsh 应用的依赖就是源码，所以集成方式是复制。
 
 ## 复制什么
 
@@ -31,13 +30,9 @@ src/skills.ts        # 可选：不用技能就不复制（只有 skill 工具�
 src/tools/           # 整个目录，或只挑要的工具
 ```
 
-`providers.ts` 看着可选，其实不是：`client.ts` 无条件
-`import { loadProviders, resolveProvider }`。真要去掉它，得同时改 `client.ts` 的
-`requestBody` / `requestTarget` —— 那就不是「复制」而是「改写」了。
+`providers.ts` 看着可选，其实不是：`client.ts` 无条件 `import { loadProviders, resolveProvider }`。真要去掉它，得同时改 `client.ts` 的 `requestBody` / `requestTarget`，那就不是「复制」而是「改写」了。
 
-`secrets.ts` / `secrets-file.ts` 跟着 `providers.ts` 一起走：前者是纯函数，
-后者只碰 `fs/promises`，都不 import nsh。宿主要换存储层，改 `secrets-file.ts`
-一个文件即可——`providers.ts` 只通过 `loadSecrets()` 和它打交道。
+`secrets.ts` 与 `secrets-file.ts` 跟着 `providers.ts` 一起走：前者是纯函数，后者只碰 `fs/promises`，都不 import nsh。宿主要换存储层，改 `secrets-file.ts` 一个文件即可，`providers.ts` 只通过 `loadSecrets()` 和它打交道。
 
 复制完，宿主的 `nsh.json` 要声明同样三类能力：
 
@@ -69,8 +64,7 @@ flowchart LR
     FACADE --> G7["技能 / provider / 凭据"]
 ```
 
-`tests/host.test.ts` 就是这条承诺的执行版本：它只用门面导出，一旦需要深引，
-说明门面有洞。
+`tests/host.test.ts` 就是这条承诺的执行版本：它只用门面导出，一旦需要深引，说明门面有洞。
 
 ## 最小宿主
 
@@ -110,13 +104,11 @@ const info = await describeRef("DEEPSEEK_API_KEY");     // 不含值
 ```
 
 - `setRef` / `unsetRef` 只改文件里的一行，注释和其他 ref 都在。
-- `loadSecrets()` 返回快照（含 warnings），每次 stat，mtime/size 变了才重读。
+- `loadSecrets()` 返回快照（含 warnings），每次 stat，mtime 或 size 变了才重读。
 - `resolveSecret(ref, sources)` 是纯函数：宿主要用别处的存储，直接调它。
-- `ProviderConfig.apiKeyEnv` 是接进循环的唯一开关：写了它，`resolveProvider()`
-  会在每请求解析，解析不到就报错，不会借用环境里的同名 key。
+- `ProviderConfig.apiKeyEnv` 是接进循环的唯一开关。写了它，`resolveProvider()` 会在每请求解析，解析不到就报错，不会借用环境里的同名 key。
 
-权限提醒：NSH 的 `fs` 没有 `chmod`，凭据文件落到 umask 决定的 mode（通常 0644）。
-想让宿主自己收紧，就在宿主启动时用宿主自己的能力设一次；本仓库只负责读时告警。
+权限提醒：NSH 的 `fs` 没有 `chmod`，凭据文件落到 umask 决定的 mode（通常 0644）。想让宿主自己收紧，就在宿主启动时用宿主自己的能力设一次；本仓库只负责读时告警。
 
 ## 四个注入点
 
@@ -135,7 +127,7 @@ flowchart TD
 
 `AgentOptions` 就是宿主的四个旋钮，全部可选。
 
-### `tools` —— 换工具集
+### tools：换工具集
 
 ```ts
 import { codingTools } from "./src/index";
@@ -145,10 +137,9 @@ const agent = new Agent(system, cwd, {
 });
 ```
 
-或者完全自己给一组。`Agent` 会用 `specs(this.tools)` 声明它们，
-用 `runToolOf(this.tools, …)` 执行——**不做名字校验以外的任何事**。
+或者完全自己给一组。`Agent` 会用 `specs(this.tools)` 声明它们，用 `runToolOf(this.tools, …)` 执行，不做名字校验以外的任何事。
 
-### `systemFor` —— 动态人设
+### systemFor：动态人设
 
 ```ts
 const agent = new Agent("你是学习助手", cwd, {
@@ -160,13 +151,11 @@ const agent = new Agent("你是学习助手", cwd, {
 });
 ```
 
-**每次请求前都会调一次**（不是每轮一次），所以里面可以放「此刻」的上下文，
-而不用重建 agent。
+每次请求前都会调一次，不是每轮一次，所以里面可以放「此刻」的上下文，而不用重建 agent。
 
-注意它是同步的：要在里面读文件系统，提前 `await` 好放进闭包（`ui/App.tsx` 的
-技能目录就是这么做的）。
+注意它是同步的：要在里面读文件系统，提前 `await` 好放进闭包（`ui/App.tsx` 的技能目录就是这么做的）。
 
-### `fs` —— 换文件系统
+### fs：换文件系统
 
 ```ts
 import { createMemoryFs } from "./src/index";
@@ -175,10 +164,9 @@ const fs = createMemoryFs({ "/work/notes.md": "# 笔记" });
 const agent = new Agent(system, "/work", { fs });
 ```
 
-工具通过 `ctx.fs` 拿它。宿主可以给自己的存储层包一层 `FsLike`（8 个方法），
-工具的代码一行不用改。
+工具通过 `ctx.fs` 拿它。宿主可以给自己的存储层包一层 `FsLike`（8 个方法），工具的代码一行不用改。
 
-### `transport` —— 换 HTTP
+### transport：换 HTTP
 
 ```ts
 import type { Transport } from "./src/index";
@@ -192,8 +180,7 @@ const transport: Transport = {
 const agent = new Agent(system, cwd, { transport });
 ```
 
-这也是 Anthropic / Gemini 这类非 OpenAI 兼容端点唯一的接入方式：
-写一个把它们的响应翻译成 `data: {...}` 行的 `Transport`。
+这也是 Anthropic / Gemini 这类非 OpenAI 兼容端点唯一的接入方式：写一个把它们的响应翻译成 `data: {...}` 行的 `Transport`。
 
 ## 不用 Agent，只用循环
 
@@ -213,9 +200,7 @@ const result = await runLoop({
 // result.reason: "stop" | "max_steps" | "aborted"
 ```
 
-`runLoop` 不认识 `config`、不认识 `Transport`、不认识文件系统。
-它只要一份历史与几个回调（`RunLoopOptions` 共 8 个字段，6 个必填、2 个可选），
-是这一层最适合「嵌进已有系统」的形状。
+`runLoop` 不认识 `config`、不认识 `Transport`、不认识文件系统。它只要一份历史与几个回调（`RunLoopOptions` 共 8 个字段，6 个必填、2 个可选），是这一层最适合「嵌进已有系统」的形状。
 
 ## 会话
 
@@ -238,7 +223,7 @@ await store.save({
 agent.resume(record.messages);
 ```
 
-`resume` 会**丢掉存储里的 system**、用当前的 system，并跳过开头孤立的 tool 结果。
+`resume` 会丢掉存储里的 system、用当前的 system，并跳过开头孤立的 tool 结果。
 
 ## 路径
 
@@ -256,10 +241,9 @@ flowchart TD
 DSH_ENV_PREFIX=MYAPP_
 ```
 
-之后每一项读 `MYAPP_*`，`DSH_*` 仍认，key 走
-`MYAPP_API_KEY → DEEPSEEK_API_KEY → API_KEY`。
+之后每一项读 `MYAPP_*`，`DSH_*` 仍认，key 走 `MYAPP_API_KEY`、`DEEPSEEK_API_KEY`、`API_KEY` 三级。
 
-**前缀在模块加载时算定**，所以要在 `process.env` 里先放好（或者提前 `loadEnvFile`）。
+前缀在模块加载时算定，所以要在 `process.env` 里先放好，或者提前 `loadEnvFile`。
 
 ## 复制进宿主后的行为变化
 
@@ -286,15 +270,13 @@ flowchart LR
 | `sessionDir()` | `<app>/.sessions` | `<数据根>/assistant/sessions` |
 | `provider.json` 位置 | 应用目录 | 应用目录优先，其次工作目录 |
 | 技能搜索根 | workdir / repo / home | 同上，但 home 依赖宿主授权 |
-| 源码树 | 有 `.sessions/` | **不再出现** |
+| 源码树 | 有 `.sessions/` | 不再出现 |
 
-**已有的 `.sessions/` 不会自动迁移。** 迁移与否是宿主的决定——
-把 `*.json` 拷到新目录就行，格式一样。
+已有的 `.sessions/` 不会自动迁移。迁移与否是宿主的决定，把 `*.json` 拷到新目录就行，格式一样。
 
 ## 别做的事
 
-- **别深引 `src/` 内部的模块。** 门面之外的路径不承诺稳定。
-- **别指望它是沙箱。** `nsh.json` 的 `capabilities` 是唯一的权限面；
-  本仓库默认是「整个 home 可读写 + bash 能跑任何命令」。
-- **别指望插件化。** 工具集是数组，加就是改代码，这是设计而非缺陷。
-- **别在 `onEvent` 里抛错。** 那会终止整轮（变成 `done: error`）。
+- 别深引 `src/` 内部的模块。门面之外的路径不承诺稳定。
+- 别指望它是沙箱。`nsh.json` 的 `capabilities` 是唯一的权限面；本仓库默认是「整个 home 可读写 + bash 能跑任何命令」。
+- 别指望插件化。工具集是数组，加就是改代码，这是设计而非缺陷。
+- 别在 `onEvent` 里抛错。那会终止整轮，变成 `done: error`。

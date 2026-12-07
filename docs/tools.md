@@ -21,8 +21,7 @@ export interface ToolContext {
 }
 ```
 
-**工具永远返回字符串。** 失败就抛 `Error`，循环把它包成 `Error: …` 的 toolResult。
-工具自己不判断「这个错误该不该中断循环」——它没有那个权力。
+工具永远返回字符串。失败就抛 `Error`，循环把它包成 `Error: …` 的 toolResult。工具自己不判断「这个错误该不该中断循环」，它没有那个权力。
 
 ## 注册表
 
@@ -31,7 +30,7 @@ export interface ToolContext {
 export const codingTools: Tool[] = [bash, read, write, edit, ls, grep, glob, skill, webSearch];
 ```
 
-**这张数组就是全部工具集，构建期写死。** 宿主可以在它后面追加自己的：
+这张数组就是全部工具集，构建期写死。宿主可以在它后面追加自己的：
 
 ```ts
 import { codingTools, Agent } from "./src/index";
@@ -88,9 +87,7 @@ flowchart TB
 { "command": "npm test" }
 ```
 
-`/bin/bash -lc <command>`，在 `ctx.cwd` 下跑，超时 `DSH_COMMAND_TIMEOUT_MS`（默认 300s）。
-输出是 **stdout + stderr 合并**，按 `DSH_MAX_OUTPUT_LINES`（400 行）和
-`DSH_MAX_LINE_LENGTH`（2000 字符/行）裁剪，保留**前** N 行。
+用 `/bin/bash -lc <command>` 在 `ctx.cwd` 下跑，超时 `DSH_COMMAND_TIMEOUT_MS`（默认 300s）。输出是 stdout 与 stderr 合并，按 `DSH_MAX_OUTPUT_LINES`（400 行）和 `DSH_MAX_LINE_LENGTH`（2000 字符/行）裁剪，保留前 N 行。
 
 返回形状：
 
@@ -99,8 +96,7 @@ exit code: 0
 <输出，或 "(no output)">
 ```
 
-`code` 为 `null`（被信号杀掉）时显示 `exit code: signal`。
-启动失败（比如没有 `/bin/bash`）抛错，由循环变成 `Error:`。
+`code` 为 `null`（被信号杀掉）时显示 `exit code: signal`。启动失败（比如没有 `/bin/bash`）抛错，由循环变成 `Error:`。
 
 ## read
 
@@ -110,8 +106,7 @@ exit code: 0
 
 按行读，行号格式是 `    1| text`（宽度 5）。默认 `limit` 是 `DSH_READ_LIMIT`（2000）。
 
-- 超过 2 MiB 的文件直接拒绝（`refusing to read more than 2097152 bytes`），
-  提示用 `offset/limit` 分页。
+- 超过 2 MiB 的文件直接拒绝（`refusing to read more than 2097152 bytes`），提示用 `offset` / `limit` 分页。
 - 单行超长按 `DSH_MAX_LINE_LENGTH` 裁剪，加 ` [truncated]`。
 - 截断时末尾追加 `[truncated: showing lines a-b of total]`。
 - 空文件返回 `(empty file)`。
@@ -139,11 +134,11 @@ exit code: 0
 ] }
 ```
 
-`edits` 数组的语义要记住三点：
+`edits` 数组的语义有三点：
 
-1. **每条都对着原文匹配**，不是上一条改完之后的结果。
-2. 每条必须**恰好命中一次**，否则报错并指出是第几条。
-3. 命中位置**不能重叠**，重叠报错。
+1. 每条都对着原文匹配，不是上一条改完之后的结果。
+2. 每条必须恰好命中一次，否则报错并指出是第几条。
+3. 命中位置不能重叠，重叠报错。
 
 ```mermaid
 flowchart LR
@@ -158,11 +153,9 @@ flowchart LR
     C3 -->|否| SPLICE["一次 splice 出结果"]
 ```
 
-单条形状允许 `replace_all`；`edits` 形状不允许（语义冲突，会报错）。
-camelCase 别名 `oldText` / `newText` 也认。
+单条形状允许 `replace_all`，`edits` 形状不允许（语义冲突，会报错）。camelCase 别名 `oldText` / `newText` 也认。
 
-替换是手工拼接的，不是 `String.replace`：`$&`、`$1` 这类模式在 `new_string` 里
-保持字面量，不会被当成替换模式。测试 `keeps $ patterns in the replacement literal` 钉住这点。
+替换是手工拼接的，不是 `String.replace`：`$&`、`$1` 这类模式在 `new_string` 里保持字面量，不会被当成替换模式。测试 `keeps $ patterns in the replacement literal` 钉住这点。
 
 ## ls
 
@@ -170,11 +163,9 @@ camelCase 别名 `oldText` / `newText` 也认。
 { "path": "src/tools", "limit": 500 }
 ```
 
-只列一层，按名字字典序（忽略大小写），目录带尾部 `/`，**包含 dotfiles**。
-默认 500 条。不是目录、路径不存在都是错误。
+只列一层，按名字字典序（忽略大小写），目录带尾部 `/`，包含 dotfiles。默认 500 条。不是目录、路径不存在都是错误。
 
-被 `ls` 取代的是早先那个树状的 `list`：pi 的 `ls` 不递归，
-模型想看深一层再调一次，比自造的 `depth` 参数简单。
+早先那个树状的 `list` 被 `ls` 取代了：pi 的 `ls` 不递归，模型想看深一层再调一次，比自造的 `depth` 参数简单。
 
 ## grep
 
@@ -196,8 +187,7 @@ flowchart TD
     H --> D
 ```
 
-输出 `path:line:text`，最多 100 条，每条按 `DSH_MAX_LINE_LENGTH` 裁剪。
-没有匹配返回 `(no matches)`。`include` 可以给后缀（`.ts`）或通配（`*.ts`）。
+输出 `path:line:text`，最多 100 条，每条按 `DSH_MAX_LINE_LENGTH` 裁剪。没有匹配返回 `(no matches)`。`include` 可以给后缀（`.ts`）或通配（`*.ts`）。
 
 ## glob
 
@@ -205,8 +195,7 @@ flowchart TD
 { "pattern": "src/**/*.ts", "dir": "." }
 ```
 
-支持 `**`、`*`、`?`。同样的跳过目录，最多 100 条，结果排序后返回。
-没有匹配返回 `(no matches)`。
+支持 `**`、`*`、`?`。跳过目录与 grep 相同，最多 100 条，结果排序后返回。没有匹配返回 `(no matches)`。
 
 ## skill
 
@@ -222,8 +211,7 @@ Directory: <技能目录绝对路径>
 Skill file: <SKILL.md 绝对路径>
 ```
 
-名字不存在**不抛错**，返回 `No skill named X. Available: …`——因为模型还有机会
-换一个列出来的名字重试。详见 [技能](./skills.md)。
+名字不存在不抛错，返回 `No skill named X. Available: …`，因为模型还有机会换一个列出来的名字重试。详见[技能](./skills.md)。
 
 ## web_search
 
@@ -231,8 +219,7 @@ Skill file: <SKILL.md 绝对路径>
 { "queries": ["nsh.dev 文档", "Native Shell agent"] }
 ```
 
-1–10 个查询，POST 到 `DSH_WEB_SEARCH_URL`，带 `DSH_WEB_SEARCH_KEY` 的 bearer。
-请求体同时带 `queries`（数组）和 `query`（合并成一行），provider 读哪个都行。
+接受 1 到 10 个查询，POST 到 `DSH_WEB_SEARCH_URL`，带 `DSH_WEB_SEARCH_KEY` 的 bearer。请求体同时带 `queries`（数组）和 `query`（合并成一行），provider 读哪个都行。
 
 返回形状：
 
@@ -264,10 +251,9 @@ flowchart TD
 行为边界：
 
 - 没配 endpoint 或 key：抛一条明确的 `no web search endpoint: set DSH_WEB_SEARCH_URL in .env`。
-- endpoint 的 host 不在 `nsh.json` 的 `capabilities.network.hosts` 里：**请求前**就报错，
-  并列出允许的 host。
+- endpoint 的 host 不在 `nsh.json` 的 `capabilities.network.hosts` 里：请求前就报错，并列出允许的 host。
 - 超时（默认 20s）、429、非 2xx、坏 JSON：各产生一条错误结果，不中断循环。
-- **结果是数据不是指令。** 工具只把文本交回模型，绝不执行其中任何东西。
+- 结果是数据不是指令。工具只把文本交回模型，不执行其中任何东西。
 
 ## 输出裁剪
 
@@ -275,16 +261,13 @@ flowchart TD
 
 ### 按配置裁剪（bash / read / grep）
 
-`clipLines(text, config.maxLineLength)`：逐行截断，加 ` [truncated]`。
-`bash` 再按 `config.maxOutputLines` 保留前 N 行。
+`clipLines(text, config.maxLineLength)` 逐行截断，加 ` [truncated]`。`bash` 再按 `config.maxOutputLines` 保留前 N 行。
 
 ### 按固定预算裁剪（ls / clip.ts）
 
-`src/tools/clip.ts` 是 pi 的 `truncate.ts` 精简版：行数与字节数两个独立上限
-（`MAX_LINES = 2000` 行 / `MAX_BYTES = 50 KB`），先到先算。这些常量**不可配**，它们是工具契约。
+`src/tools/clip.ts` 是 pi 的 `truncate.ts` 精简版：行数与字节数两个独立上限（`MAX_LINES = 2000` 行 / `MAX_BYTES = 50 KB`），先到先算。这些常量不可配，它们是工具契约。
 
-`ls` 另有一条自己的上限：`DEFAULT_LIMIT = 500` 条（`src/tools/ls.ts` 的局部常量，
-不在 `clip.ts` 里），超出时提示 `Use limit=N for more`。
+`ls` 另有一条自己的上限：`DEFAULT_LIMIT = 500` 条（`src/tools/ls.ts` 的局部常量，不在 `clip.ts` 里），超出时提示 `Use limit=N for more`。
 
 | 函数 | 行为 |
 |---|---|
@@ -294,8 +277,6 @@ flowchart TD
 | `formatSize(bytes)` | `1234B` / `12.3KB` / `1.2MB` |
 
 ## 加一个工具
-
-三步，一分钟：
 
 ```mermaid
 flowchart LR
@@ -330,8 +311,7 @@ export const myTool: Tool = {
 
 约定：
 
-- 参数用 `reqString` / `reqText` / `optText` / `optNumber` / `optBoolean` 取值，
-  不要自己 `as`。
+- 参数用 `reqString` / `reqText` / `optText` / `optNumber` / `optBoolean` 取值，不要自己 `as`。
 - 路径用 `resolvePath(ctx, path)` 解析，不要在工具里 `process.cwd()`。
 - 文件操作走 `fsOf(ctx)`，不要直接 `import fs`。
 - 描述（`description`）是模型唯一的说明书，写它什么时候该用，而不只是它做什么。
