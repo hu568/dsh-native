@@ -68,7 +68,30 @@ node scripts/check-docs.mjs
 
 没有装真浏览器时，脚本用 jsdom 顶上：它没有布局引擎，于是脚本给 `getBBox()` 等测量函数提供了按字符数估算的实现。这对「图能不能渲染、节点会不会互相压住」足够用，但不是像素级预览。真要在本地肉眼看，用 VS Code 的 Markdown 预览或 GitHub 都行。
 
-## 本次发行：v0.1.2
+## 本次发行：v0.1.3
+
+一次只改文字的发行。`src/`、门面导出、`config` 字段、`provider.json` 形状、`nsh.json` 的权限面全未动，复制内核的宿主不受影响。
+
+### 内容
+
+- 11 篇文档统一语气：去掉那些只为抬句子的加粗，被强调的语义交给句子本身；手动折行的长句合回单行。
+- 术语对齐：状态栏、凭据文件、写死、可配这类说法在全文各只有一种写法。
+- `architecture.md` 的「进程级可变状态」从 mermaid 图换成表：它本来是一份状态清单，表格比图直接，图留给真正有流向的地方。图总数因此从 45 张变成 44 张。
+- 斜杠并列与破折号插入语改写成正常句子（`ui.md`、`skills.md`、`development.md` 里的几处）。
+
+### 质量
+
+| 检查 | 结果 |
+|---|---|
+| `nsh check` | 通过 |
+| `npm run test:unit` | 43 / 43 |
+| `nsh test tests` | 214 / 214 |
+| `scripts/check-docs.mjs` | 42 条内链，0 断链 |
+| `scripts/check-diagrams.mjs` | 44 张 mermaid 图，0 失败 |
+
+已知边界同 v0.1.2，没有变化。
+
+## v0.1.2
 
 把模型 key 从配置里赶出去：`provider.json` 只写引用（`apiKeyEnv`），值放进宿主数据根下的私有凭据文件，按请求解析。拆自上游 `deepseek-harness/packages/credentials` 与 `packages/llm/llm-pi-ai`，按 NSH 的约束重写，没有新增依赖。
 
@@ -173,6 +196,7 @@ dsh-native 是 deepseek-harness `packages/bundle/sdk-minimal` 的重写，对照
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v0.1.3 | 2026-12-07 | 文档发行：去加粗、合并折行、术语对齐，`architecture.md` 的状态图改表（无代码改动） |
 | v0.1.2 | 2026-12-06 | 模型 key 移出配置：`apiKeyEnv` 引用加私有 `.credentials.yaml`；Command Code 端点；`resolveProvider()` 改为 async |
 | v0.1.1 | 2026-12-05 | 默认模型改为 `deepseek-flash`；测试只看 `tests/`；README 收敛为一页 |
 | v0.1.0 | 2026-12-05 | 首个公开发行：内核、9 工具、多 provider、技能、`docs/` |
