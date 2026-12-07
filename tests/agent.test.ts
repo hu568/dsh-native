@@ -179,6 +179,18 @@ test("resume takes over a saved history and continues from it", async () => {
   ]);
 });
 
+test("resume restores the usage a saved session had recorded", async () => {
+  config.apiKey = "test-key";
+  const { transport } = scripted([textChunk("done")]);
+  const agent = new Agent("s", "/tmp", { transport });
+  agent.resume([{ role: "user", content: "u" }], { promptTokens: 120, completionTokens: 45 });
+  expect(agent.totalTokens).toBe(165);
+  await agent.run("more", () => {});
+  expect(agent.usage).toEqual({ promptTokens: 120, completionTokens: 45 });
+  agent.reset();
+  expect(agent.totalTokens).toBe(0);
+});
+
 test("resume keeps tool exchanges paired, and reset drops the history", async () => {
   config.apiKey = "test-key";
   const saved: Message[] = [

@@ -1,8 +1,8 @@
 {
   "name": "dsh-native",
   "id": "dev.nsh.dshnative",
-  "version": "0.1.3",
-  "build": 4,
+  "version": "0.2.0",
+  "build": 5,
   "capabilities": {
     "network": {
       "hosts": [

@@ -186,12 +186,16 @@ export class Agent {
   }
 
   /**
-   * Takes over a saved conversation: the stored messages become this history.
-   * An empty history still gets a system message, so the first request is well
-   * shaped; a stored system message is replaced by the current one.
+   * Takes over a saved conversation: the stored messages become this history,
+   * and the stored usage becomes the counter this agent keeps adding to (so a
+   * resumed turn's save records the deltas, not a smaller total). An empty
+   * history still gets a system message; a stored system message is replaced
+   * by the current one.
    */
-  resume(messages: Message[]): void {
+  resume(messages: Message[], usage?: Usage): void {
     this.controller = new AbortController();
+    this.promptTokens = usage?.promptTokens ?? 0;
+    this.completionTokens = usage?.completionTokens ?? 0;
     this.messages.length = 0;
     this.messages.push({ role: "system", content: this.systemText() });
     // A stored history may begin mid-exchange: a tool result whose call is gone
@@ -219,8 +223,12 @@ export class Agent {
           // The system message is recomputed per request too: a host that puts
           // today's context in it gets it fresh on every step of the turn.
           if (messages.length > 0) messages[0] = { role: "system", content: this.systemText() };
-          trimHistory(messages, config.historyLimit);
-          const result = await chat(messages, tools, stream, combined, this.transport);
+          // The request gets a trimmed copy; `Agent.messages` stays the whole
+          // conversation, which is what a session log records. Trimming used to
+          // splice the shared history, so the next save rewrote away old turns.
+          const request = messages.slice();
+          trimHistory(request, config.historyLimit);
+          const result = await chat(request, tools, stream, combined, this.transport);
           this.addUsage(result.usage);
           return result;
         },

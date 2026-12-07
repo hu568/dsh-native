@@ -24,7 +24,9 @@ flowchart TB
     tools["tools/index.ts<br/>9 个工具的数组"]
     toolimpl["tools/*.ts<br/>每个工具一个文件"]
     exec["tools/exec.ts<br/>process.spawn"]
-    sess["session.ts<br/>一个 JSON 一个会话"]
+    sess["session.ts<br/>门面：目录推导 · store 缓存"]
+    store["session-store.ts<br/>header + 段文件 · 迁移 · 修复落盘"]
+    slog["session-log.ts<br/>事件 · fold 投影 · 修复计划"]
     paths["paths.ts<br/>workdir / sessionDir"]
     cfg["config.ts<br/>一个 config 对象"]
     fs["fs.ts<br/>FsLike + 内存实现"]
@@ -48,15 +50,20 @@ flowchart TB
     toolimpl --> exec
     toolimpl --> fs
     toolimpl --> cfg
+    sess --> store
+    sess --> slog
     sess --> paths
     sess --> cfg
+    store --> slog
     paths --> cfg
     prov --> paths
     skills --> fs
     skills --> paths
 ```
 
-依赖方向是单向的：`ui → agent → tools/client → config/paths/fs`。没有循环依赖，`tools/` 不 import `agent`，`client` 也不 import `agent`。
+依赖方向是单向的：`ui → agent → tools/client → config/paths/fs`，会话是
+`ui/session.ts → session-store.ts → session-log.ts`。没有循环依赖，`tools/` 不 import
+`agent`，`client` 也不 import `agent`，`session-log.ts` 不碰文件、不 import `session-store`。
 
 ## 一条消息的完整旅程
 
@@ -98,7 +105,7 @@ sequenceDiagram
     end
     A-->>UI: onEvent(done)
     UI->>S: persist()
-    S-->>UI: 写入 <id>.json
+    S-->>UI: 追加新段 + 原子更新 header
 ```
 
 每一次对模型的请求都会重新走一遍 `resolveProvider()` 和 `specsFor()`，所以中途改 `provider.json` 或换工具集，下一个请求就能看到。`Agent` 的构造参数只是一份初始值，不是快照。
@@ -113,7 +120,9 @@ src/
   sse.ts                纯函数：SSE 分帧 + delta 解析（可在 Node 单测）
   client.ts             一次流式 chat-completions 请求；Transport 可注入；请求级重试
   agent.ts              循环、历史裁剪、Agent 类
-  session.ts            会话持久化：整文件写入 + rename，无锁
+  session.ts            会话门面：目录推导、store 缓存、记录级 save/load
+  session-store.ts      会话存储：header + 段文件、v0 迁移、坏尾、修复落盘
+  session-log.ts        会话事件：类型、校验、fold 投影、修复计划、titleFor
   paths.ts              工作区 / 会话目录：宿主数据根优先，应用目录兜底
   fs.ts                 FsLike（8 个方法）+ realFs + createMemoryFs
   skills.ts             技能发现：workdir / 仓库根（向上找 .git）/ home 三级
@@ -147,8 +156,10 @@ docs/                    本目录
 | `tools/*` | 每个工具一件事，输入参数、输出字符串 | 权限判定、循环控制 |
 | `tools/types.ts` | 工具契约、`FsLike` 取值、参数助手 | 具体工具的语义 |
 | `fs.ts` | 8 个方法的抽象 + 内存实现 | 路径策略（在 `paths.ts`） |
-| `paths.ts` | 工作区 / 会话目录的推导链 | 目录创建（在 `session.ts`） |
-| `session.ts` | 一个 JSON 一个会话，整写 + rename | 何时保存（在 UI） |
+| `paths.ts` | 工作区 / 会话目录的推导链 | 目录创建（在 `session-store.ts`） |
+| `session.ts` | 目录选择、store 缓存、记录级 `save`/`load`/`list`/`latest`，转出 `openSession`/`append` | 事件语义、文件格式、何时保存（在 UI） |
+| `session-store.ts` | 文件存储（header + 段文件）、seq 校验、坏尾、v0→v1 迁移、按 id 串行化；内存存储 | 事件类型与投影（在 `session-log.ts`） |
+| `session-log.ts` | 事件类型、校验与 JSON 编解码、fold 投影、修复计划、`titleFor` | 任何文件 I/O |
 | `providers.ts` | 读 `provider.json`、按优先级解析端点与 key | 发请求（在 `client.ts`）、落盘凭据 |
 | `secrets.ts` | 引用文法、`normalizeApiKey`、`resolveSecret` 的层顺序 | 任何文件 I/O |
 | `secrets-file.ts` | 凭据文件的解析、行级补丁、原子写、路径推导 | 选择用哪一层（在 `secrets.ts`） |
@@ -163,7 +174,7 @@ docs/                    本目录
 | `llm` + `llm-deepseek` + `llm-retry` + `token-meter` | `client.ts` 一次请求 + 重试；用量在 `Agent.usage` |
 | `credentials` + `credentials-local` + `llm-pi-ai` 的 `apiKeyEnv` | `secrets.ts` + `secrets-file.ts`；`provider.json` 只写引用 |
 | `tools` + `tool-registry-native` + `tool-fs` + `persistent-bash` | `tools/index.ts` 的数组 + 每个工具一个文件 |
-| `session` + `session-projection` + `session-title` + `sessions` | `session.ts`：一个 JSON 一个会话 |
+| `session` + `session-projection` + `session-persistence-jsonl` + `session-format` | `session-log.ts` + `session-store.ts` + `session.ts` 三件套：事件溯源、段文件、投影与迁移；标题/用量/统计由投影得出 |
 | `system-prompt` + `working-directory` + `sandbox-policy` | `config.systemPrompt` + `paths.workdir()` + `nsh.json` |
 | `compaction-basic` + `image-offload` | `agent.ts` 的 `trimHistory`（保留 system，不拆散 tool 配对） |
 | `pty` + `terminal-bash` | `process.spawn`（nsh 没有 PTY，用一次性命令 + 超时等价） |
@@ -177,7 +188,8 @@ docs/                    本目录
 | `config` | `config.ts` | `refreshConfig()` 整体重读，对象引用不变 |
 | providers 缓存 | `providers.ts` | 每次调用 stat `provider.json`，mtime 变了才重新解析 |
 | credentials 缓存 | `secrets-file.ts` | 每次调用 stat `.credentials.yaml`，mtime 或 size 变了才重读 |
-| session store 缓存 | `session.ts` | 目录变了才换 store |
+| session store 缓存 | `session.ts` | `defaultDir()` 变了才换 store，旧 store 的按 id 队列一起丢弃 |
+| 每会话写队列 | `session-store.ts` | 每个 store 实例内按 id 串行化 append/save；store 被换或进程结束即失效 |
 | `pinnedDataRoot` | `paths.ts` | `setDataRoot()` 固定，传 `null` 恢复默认 |
 | `pinnedPath` | `providers.ts` / `secrets-file.ts` | 测试与宿主用来固定文件路径 |
 

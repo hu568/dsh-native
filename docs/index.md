@@ -16,7 +16,7 @@ dsh-native 把 DeepSeek Harness 的最小 agent 内核（`packages/bundle/sdk-mi
 | [agent 循环](./agent-loop.md) | `runLoop` 的不变量、历史裁剪、并发调用、中断与重试的边界 |
 | [工具系统](./tools.md) | 工具契约、9 个工具的参数与输出形状、裁剪规则、加一个工具的做法 |
 | [配置与 provider](./configuration.md) | 环境变量全表、`.env` 与变量前缀、`provider.json` 的优先级、凭据文件与 `apiKeyEnv` |
-| [会话与路径](./sessions-and-paths.md) | 会话存储格式、原子写入、数据根与工作目录的推导链 |
+| [会话与路径](./sessions-and-paths.md) | 事件溯源日志、段文件布局、投影与迁移、崩溃修复、数据根与工作目录的推导链 |
 | [技能](./skills.md) | `SKILL.md` 的发现顺序、frontmatter 解析、注入 system 的方式 |
 | [界面层](./ui.md) | 一个屏幕的状态机、`AgentEvent` 到转录行的映射、快捷键 |
 | [开发指南](./development.md) | 环境准备、四套测试命令、代码约定、发布流程 |

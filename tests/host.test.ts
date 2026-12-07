@@ -12,6 +12,8 @@ import {
   createMemoryStore,
   specs,
   titleFor,
+  titleSet,
+  usageEvent,
 } from "../src/index";
 import type { AgentEvent, Message, Tool, ToolContext, Transport } from "../src/index";
 
@@ -90,4 +92,15 @@ test("the facade gives a host the declarations and the storage it needs", async 
   await store.save({ id: "one", title: "one", createdAt: 1, updatedAt: 1, messages: [{ role: "user", content: "hello" }] });
   expect((await store.list()).map((summary) => summary.id)).toEqual(["one"]);
   expect(titleFor([{ role: "user", content: "hello there" }])).toBe("hello there");
+});
+
+test("a host can reach the event log through the same store", async () => {
+  const store = createMemoryStore();
+  await store.save({ id: "one", title: "hello", createdAt: 1, updatedAt: 1, messages: [{ role: "user", content: "hello" }] });
+  const opened = await store.open("one");
+  expect(opened?.events.map((event) => event.type)).toEqual(["user/message"]);
+  await store.append("one", [usageEvent(3, 4), titleSet("renamed")]);
+  const loaded = await store.load("one");
+  expect(loaded?.title).toBe("renamed");
+  expect(loaded?.usage).toEqual({ promptTokens: 3, completionTokens: 4 });
 });

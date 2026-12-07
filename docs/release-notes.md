@@ -68,7 +68,69 @@ node scripts/check-docs.mjs
 
 没有装真浏览器时，脚本用 jsdom 顶上：它没有布局引擎，于是脚本给 `getBBox()` 等测量函数提供了按字符数估算的实现。这对「图能不能渲染、节点会不会互相压住」足够用，但不是像素级预览。真要在本地肉眼看，用 VS Code 的 Markdown 预览或 GitHub 都行。
 
-## 本次发行：v0.1.3
+## 本次发行：v0.2.0
+
+会话管理重构：从「一个 JSON 整文件重写」改为「只增不改的事件日志 + 不可变段文件」。
+拆自 deepseek-harness 的 `dsh-session` / `dsh-session-persistence-jsonl` /
+`dsh-session-projection` / `dsh-session-format`，按 NSH 约束适配，没有新增依赖。
+磁盘格式从 v0 升到 v1，旧会话在第一次载入时自动迁移。
+
+### 内容
+
+- `src/session-log.ts`（新，638 行）：六类事件（`user/message`、`assistant/message`、
+  `tool/result`、`usage`、`title/set`、`session/recovered`）、封闭校验、
+  `foldSession` / `deriveMessages` / `deriveUsage` / `titleFor` / `deriveStats`、
+  崩溃修复计划 `planRepair`。纯逻辑，不碰文件。
+- `src/session-store.ts`（新，765 行）：`<id>/header.json` + `log/<firstSeq>.jsonl`
+  段文件；seq 连续校验、段不可变、坏尾改名 `.torn` 后按完整前缀重建；
+  旧 `<id>.json`（v0）首次 `load` 自动迁移；打开时给未闭合的 tool_call 补
+  `TOOL_OUTCOME_UNKNOWN` 结果并落盘；同一 store 内按 id 串行化；内存 store 语义一致。
+- `src/session.ts`（改写）：门面旧 API 不变（`createFileStore` / `createMemoryStore` /
+  `save` / `load` / `list` / `latest`），新增 `openSession` / `append`；
+  `SessionRecord.usage` 为新增可选字段。
+- `src/agent.ts`：`trimHistory` 只裁「发给模型的请求副本」，`Agent.messages` 保留全量，
+  历史不再被保存动作删掉；`resume(messages, usage?)` 恢复累计用量。
+- `src/ui/App.tsx`：保存 usage，载入时恢复 token 计数。
+- `src/index.ts`：导出事件层（`SESSION_FORMAT_VERSION`、事件类型与构造器、
+  `foldSession`、`deriveStats`、`parseEvent` / `encodeEvent`、`planRepair` 等）。
+- 文档：`sessions-and-paths.md` 整篇重写（8 张 mermaid）；architecture / embedding /
+  index / development / agent-loop / README 同步。
+
+### 和上游的有意差异（NSH 约束）
+
+1. nsh 的 `fs/promises` 没有 `appendFile` / `open` / `fsync`，`writeFile` 的
+   `{ flag: "a" }` 会截断而不是追加。所以 DSH 的「单文件追加 + fsync」改为
+   「每次保存写一个新段文件」，提交点是 `tmp + rename`，不承诺 fsync 级掉电持久性。
+2. 不写 `turn/start`、`step`、`tool/call`、`surface/replace` 事件：turn 由用户消息
+   边界投影；裁剪只作用于请求副本，日志保留全量；没有压缩/替换事件。
+3. 不做 fork、sqlite 查询、zstd、格式 v2+，也没有跨进程文件锁。
+
+### 升级与回退
+
+- 无需手动迁移：旧 `<id>.json` 在第一次 `load` / `open` 时转成 `<id>/` 目录，
+  成功后删除旧文件；失败时旧文件仍在，下次重试。
+- v1 会话是目录：拷贝会话要整目录拷，只拷 `header.json` 不够。
+- 回退到 0.1.x 之前请保留整个会话目录或旧 `.json` 副本：旧版本只认 `<id>.json`，
+  会把 v1 目录当成不存在。
+
+### 质量
+
+| 检查 | 结果 |
+|---|---|
+| `nsh check` | 通过，零诊断 |
+| `npm run test:unit` | 71 / 71（新增 28 条事件/投影/修复用例） |
+| `nsh test tests` | 256 / 256（新增 42 条存储/迁移/坏尾/对抗用例） |
+| `scripts/check-docs.mjs` | 45 条内链，0 断链 |
+| `scripts/check-diagrams.mjs` | 47 张 mermaid 图，0 失败 |
+
+### 已知边界
+
+- 段文件数随保存次数增长；读取时按文件名合并，当前不做段合并（compaction）。
+- 同一进程内按 id 串行化；跨进程并发写同一会话没有锁。
+- 只支持 v0 → v1 一条迁移边；v1 之后的格式变化会再加一条相邻迁移。
+- 坏尾路径会按已完整前缀重建同名段文件；已提交事件本身不会被改写。
+
+## v0.1.3
 
 一次只改文字的发行。`src/`、门面导出、`config` 字段、`provider.json` 形状、`nsh.json` 的权限面全未动，复制内核的宿主不受影响。
 
@@ -196,6 +258,7 @@ dsh-native 是 deepseek-harness `packages/bundle/sdk-minimal` 的重写，对照
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v0.2.0 | 2026-12-07 | 会话管理重构：事件溯源日志 + 段文件持久化，v0 会话自动迁移，崩溃修复与用量恢复；门面旧 API 不变 |
 | v0.1.3 | 2026-12-07 | 文档发行：去加粗、合并折行、术语对齐，`architecture.md` 的状态图改表（无代码改动） |
 | v0.1.2 | 2026-12-06 | 模型 key 移出配置：`apiKeyEnv` 引用加私有 `.credentials.yaml`；Command Code 端点；`resolveProvider()` 改为 async |
 | v0.1.1 | 2026-12-05 | 默认模型改为 `deepseek-flash`；测试只看 `tests/`；README 收敛为一页 |

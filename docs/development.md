@@ -20,8 +20,8 @@ nsh run                   # 桌面窗口
 
 ```mermaid
 flowchart LR
-    A["nsh check<br/>类型"] --> B["npm run test:unit<br/>内核 27 例"]
-    B --> C["nsh test tests<br/>项目 175 例"]
+    A["nsh check<br/>类型"] --> B["npm run test:unit<br/>内核单测"]
+    B --> C["nsh test tests<br/>项目用例"]
     C --> D["e2e<br/>真模型，手动"]
     D --> E["可以提交"]
 ```
@@ -38,8 +38,8 @@ nsh test --target tui tests/e2e.test.tsx      # 4. 真模型端到端（要真 k
 | 命令 | 结果 |
 |---|---|
 | `nsh check` | 通过 |
-| `npm run test:unit` | 27 / 27 |
-| `nsh test tests` | 175 / 175 |
+| `npm run test:unit` | 71 / 71 |
+| `nsh test tests` | 256 / 256 |
 
 默认只扫描本项目的 `tests/`，不会混入 `TMP/` 等目录里的用例。`tests/App.tsx` 复用根入口，`tests/nsh.json` 链接根权限清单，配置仍只有一份。
 
@@ -144,7 +144,7 @@ flowchart TD
 
 - 工具里一律 `resolvePath(ctx, path)`，不要 `process.cwd()`、不要自己 `join`。
 - 会话与工作目录一律走 `paths.ts`，别在别处拼 `process.dataDir`。
-- 不直接 `import fs` 做业务读写，走 `ctx.fs` / `fsOf(ctx)`。只有四处直接 `import fs/promises`：`fs.ts`（它就是那个实现）、`config.ts`（`.env`）、`session.ts`（会话）、`providers.ts`（`provider.json`）。它们跑在存储层，不在工具层。
+- 不直接 `import fs` 做业务读写，走 `ctx.fs` / `fsOf(ctx)`。只有存储层五个模块直接 `import fs/promises`：`fs.ts`（它就是那个实现）、`config.ts`（`.env`）、`providers.ts`（`provider.json`）、`secrets-file.ts`（凭据文件）、`session-store.ts`（会话 header 与段文件）。其中 `session-store.ts` 是会话文件的唯一直接读写处：`session.ts` 只做目录推导和门面，不碰文件。它们跑在存储层，不在工具层。
 
 ### 文件名
 

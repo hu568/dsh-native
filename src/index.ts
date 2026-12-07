@@ -25,17 +25,46 @@ export {
 export { createMemoryFs, cleanPath, parentOf, realFs } from "./fs";
 export type { DirentLike, FsLike, StatLike } from "./fs";
 export {
+  append,
   createFileStore,
   createMemoryStore,
   latest,
   list,
   load,
   newSessionId,
+  openSession,
   save,
   store,
   titleFor,
 } from "./session";
-export type { SessionRecord, SessionStore, SessionSummary } from "./session";
+export type {
+  SessionEvent,
+  SessionEventInput,
+  SessionHeader,
+  SessionLogStore,
+  SessionRecord,
+  SessionStats,
+  SessionSummary,
+  SessionView,
+  SessionStore,
+  StoredSession,
+} from "./session";
+export {
+  SESSION_FORMAT_VERSION,
+  assistantMessage,
+  deriveMessages,
+  deriveStats,
+  deriveUsage,
+  encodeEvent,
+  foldSession,
+  parseEvent,
+  planRepair,
+  recovered,
+  titleSet,
+  toolResult,
+  usageEvent,
+  userMessage,
+} from "./session-log";
 export { codingTools, runTool, runToolOf, specs, tools } from "./tools";
 export { catalogText, discoverSkills, findSkill, skillCatalogLine } from "./skills";
 export type { Skill, SkillOptions, SkillRoot, SkillSource } from "./skills";

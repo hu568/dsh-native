@@ -82,7 +82,7 @@ const agent = new Agent("persona", "/work", {
 `Agent` 在 `runLoop` 之上只加了四件事：
 
 1. system 消息的维护。构造时压一条 system；之后每次请求前用 `systemFor(messages)` 重算并写回 `messages[0]`。
-2. 历史裁剪。每次请求前 `trimHistory(messages, config.historyLimit)`。
+2. 历史裁剪。每次请求前对**请求副本**调用 `trimHistory(request, config.historyLimit)`；`Agent.messages` 保留全量，会话日志因此不会被裁掉。
 3. 用量累计。`usage` / `totalTokens` 来自响应里的 `usage` 字段。
 4. 信号合成。外部 `signal` 与自己持有的 `AbortController` 用 `AbortSignal.any([signal, inner])` 合并，所以 `agent.abort()` 和调用方中断都有效。
 
@@ -91,7 +91,7 @@ const agent = new Agent("persona", "/work", {
 | 方法 | 语义 |
 |---|---|
 | `reset()` | 清空历史（保留 system）、清零用量、换新的 `AbortController` |
-| `resume(messages)` | 用已存历史替换当前历史；丢弃存储里的 system，用当前的 |
+| `resume(messages, usage?)` | 用已存历史替换当前历史，并用已存用量续上计数器；丢弃存储里的 system，用当前的 |
 | `abort()` | 中断在途请求，并阻止后续工具调用 |
 
 `resume` 有一处防御：一条 tool 结果如果没有对应的 assistant 调用，端点会拒绝。所以 `resume` 会跳过历史开头连续的 `role: "tool"` 消息。
@@ -122,7 +122,8 @@ flowchart TD
 - 从尾部往前保留 `limit - head` 条，但不让窗口以 `role: "tool"` 开头：往后再跳过几条 tool 消息，而不是把孤立的 tool 结果留在最前面。
 - 跳过之后如果没有剩任何东西，就不裁剪。宁可超一点，也不给端点一个坏历史。
 
-这里不做摘要，也不做图片卸载。要压缩就在这一处加一次请求。
+裁剪只改变这一次请求传出去的数组：`Agent` 先 `slice()` 出副本再裁，所以
+`Agent.messages` 与事件日志始终是全量。这里不做摘要，也不做图片卸载。要压缩就在这一处加一次请求。
 
 ## 并发与中断的实际行为
 

@@ -3,7 +3,7 @@ import fs from "fs/promises";
 import { join } from "path";
 import { applyEnv } from "../src/config";
 import { appRoot, dataDirectory, sessionDir, setDataRoot, workdir } from "../src/paths";
-import { createSessionStore } from "../src/session";
+import { createSessionStore, newSessionId } from "../src/session";
 
 const DATA_ROOT = "/home/someone/.local/share/dev.nsh.dshnative";
 
@@ -85,18 +85,33 @@ describe("the session store's default directory", () => {
 
 describe("a host's data root really receives the sessions", () => {
   test("saves under <data root>/assistant/sessions, not in the app's tree", async () => {
-    const root = join(appRoot(), ".nsh", "tmp-paths");
+    // A directory of its own: the store is now several files per session, and a
+    // leftover from an older run must not look like a second append.
+    const root = join(appRoot(), ".nsh", "tmp-paths", newSessionId());
     const data = join(root, "dev.nsh.dshnative");
     const sessions = join(data, "assistant", "sessions");
     setDataRoot(data);
     applyEnv({ DSH_SESSION_DIR: "" });
     const store = createSessionStore();
-    const session = { id: "abc", title: "hi", createdAt: 1, updatedAt: 1, messages: [] };
+    const session = {
+      id: "abc",
+      title: "hi",
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [{ role: "user" as const, content: "hi" }],
+    };
     await store.save(session);
-    expect(await fs.exists(join(sessions, "abc.json"))).toBe(true);
+    // v1 layout: one directory per session, an atomically replaced header, and
+    // immutable JSONL segments under log/.
+    expect(await fs.exists(join(sessions, "abc", "header.json"))).toBe(true);
+    const logDir = join(sessions, "abc", "log");
+    expect(await fs.readdir(logDir)).toContain("00000000.jsonl");
     expect((await store.load("abc"))?.title).toBe("hi");
     bare();
-    await fs.unlink(join(sessions, "abc.json"));
+    for (const name of await fs.readdir(logDir)) await fs.unlink(join(logDir, name));
+    await fs.rmdir(logDir);
+    await fs.unlink(join(sessions, "abc", "header.json"));
+    await fs.rmdir(join(sessions, "abc"));
     await fs.rmdir(sessions);
     await fs.rmdir(join(data, "assistant"));
     await fs.rmdir(data);

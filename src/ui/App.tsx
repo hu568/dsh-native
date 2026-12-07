@@ -99,7 +99,7 @@ export function Root() {
       const saved = current();
       // Resume: the agent's history picks up where the saved one stopped. A new
       // conversation starts on a fresh agent, so `reset()` is the only way back.
-      if (saved !== null) agent.resume(saved.messages);
+      if (saved !== null) agent.resume(saved.messages, saved.usage);
     }
     return agent;
   };
@@ -140,6 +140,7 @@ export function Root() {
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       messages: agent.messages.filter((message) => message.role !== "system"),
+      usage: agent.usage,
     };
     current.set(record);
     lastPersistAt = now;
@@ -288,7 +289,7 @@ export function Root() {
         }
         current.set(record);
         agent = null;
-        tokens.set(0);
+        tokens.set(tokenTotal(record.usage));
         entries.set(record.messages.map((message) => toEntry(message)));
         status.set("已载入 " + record.title);
       })
@@ -324,7 +325,7 @@ export function Root() {
         current.set(record);
         agent = null;
         entries.set(record.messages.map((message) => toEntry(message)));
-        tokens.set(0);
+        tokens.set(tokenTotal(record.usage));
         picker.set(null);
         status.set("已载入 " + record.title);
       })
@@ -446,6 +447,11 @@ function keySourceLabel(source: string): string {
     default:
       return "未知";
   }
+}
+
+/** The tokens a stored session reported, for the header after a load. */
+export function tokenTotal(usage?: { promptTokens: number; completionTokens: number }): number {
+  return usage === undefined ? 0 : usage.promptTokens + usage.completionTokens;
 }
 
 /** A token count as the header shows it: `12.3k`, `980`. */

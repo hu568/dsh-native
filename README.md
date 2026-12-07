@@ -24,6 +24,8 @@ nsh run                # 桌面窗口里跑
 
 所以嵌进别的应用的方式是复制文件，不是装依赖：把 `src/` 的内核（不含 `ui/`）和 `src/tools/` 拿过去，自己写界面或直接调 `runLoop`，宿主 `nsh.json` 里声明网络、文件读写、`/bin/bash` 三项 capability。细节见 [docs/embedding.md](./docs/embedding.md)。
 
+会话存储是三件套：`session.ts`（门面：目录与记录 API）、`session-store.ts`（header + 段文件持久化、旧格式迁移）、`session-log.ts`（事件模型与投影）。保存只追加新事件，已有记录不再整文件重写；旧的 `<id>.json` 会在首次载入时迁移。详见 [docs/sessions-and-paths.md](./docs/sessions-and-paths.md)。
+
 内核（`src/` 去掉 `ui/`）三千多行，含注释，想通读一遍不算费劲。
 
 ## 内置工具

@@ -9,11 +9,37 @@ function dir(): string {
   return join(appRoot(), ".sessions", "ui-test");
 }
 
+/** Removes a directory tree, because the store now keeps one directory per session. */
+async function removeTree(path: string): Promise<void> {
+  if (!(await fs.exists(path))) return;
+  for (const entry of await fs.readdir(path, { withFileTypes: true })) {
+    const child = join(path, entry.name);
+    if (entry.isDirectory()) await removeTree(child);
+    else await fs.unlink(child);
+  }
+  await fs.rmdir(path);
+}
+
 async function clean(): Promise<void> {
+  await removeTree(dir());
+}
+
+/** Everything the store has written so far: v1 segment lines and legacy files. */
+async function savedText(): Promise<string> {
   const root = dir();
-  if (!(await fs.exists(root))) return;
-  for (const name of await fs.readdir(root)) await fs.unlink(join(root, name));
-  await fs.rmdir(root);
+  if (!(await fs.exists(root))) return "";
+  const parts: string[] = [];
+  for (const entry of await fs.readdir(root, { withFileTypes: true })) {
+    const path = join(root, entry.name);
+    if (!entry.isDirectory()) {
+      if (entry.name.endsWith(".json")) parts.push(await fs.readFile(path, "utf8"));
+      continue;
+    }
+    const log = join(path, "log");
+    if (!(await fs.exists(log))) continue;
+    for (const name of await fs.readdir(log)) parts.push(await fs.readFile(join(log, name), "utf8"));
+  }
+  return parts.join("\n");
 }
 
 function record(id: string, title: string, at: number): SessionRecord {
@@ -97,14 +123,10 @@ test("a tool result is saved before the turn ends", async () => {
   while (Date.now() < deadline) {
     await app.wait(50);
     if (!(await fs.exists(dir()))) continue;
-    for (const name of await fs.readdir(dir())) {
-      if (!name.endsWith(".json")) continue;
-      saved = await fs.readFile(join(dir(), name), "utf8");
-      if (saved.includes('"role": "tool"')) break;
-    }
-    if (saved.includes('"role": "tool"')) break;
+    saved = await savedText();
+    if (saved.includes('"type":"tool/result"')) break;
   }
-  expect(saved).toContain('"role": "tool"');
+  expect(saved).toContain('"type":"tool/result"');
   await app.waitUntil(() => app.texts().some((text) => text.includes("完成")), { timeout: 10000 });
   // The final save waits for the turn: let it finish before removing the folder.
   await app.waitUntil(() => app.texts().some((text) => text.includes("空闲")), { timeout: 10000 });

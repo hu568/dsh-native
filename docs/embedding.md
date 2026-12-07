@@ -21,6 +21,8 @@ src/sse.ts
 src/client.ts
 src/agent.ts
 src/session.ts
+src/session-store.ts  # header + 段文件；唯一直接读写会话文件的模块
+src/session-log.ts    # 事件模型与投影；不碰文件
 src/paths.ts
 src/fs.ts
 src/providers.ts     # client.ts 无条件 import 它，所以是必需项
@@ -60,7 +62,7 @@ flowchart LR
     FACADE --> G3["配置<br/>config · loadEnvFile · PREFIX"]
     FACADE --> G4["路径<br/>workdir · sessionDir · setDataRoot"]
     FACADE --> G5["工具<br/>codingTools · specs · runTool"]
-    FACADE --> G6["会话<br/>createFileStore · save · list"]
+    FACADE --> G6["会话<br/>createFileStore · openSession · foldSession<br/>事件构造器"]
     FACADE --> G7["技能 / provider / 凭据"]
 ```
 
@@ -204,6 +206,9 @@ const result = await runLoop({
 
 ## 会话
 
+旧的记录级 API 不变：`save` 收一份全量 `SessionRecord`，存储层和已提交日志对齐后
+**只追加增量**，已提交事件不会被重写。
+
 ```ts
 import { createMemoryStore, newSessionId, titleFor } from "./src/index";
 
@@ -214,16 +219,75 @@ await store.save({
   createdAt: Date.now(),
   updatedAt: Date.now(),
   messages: agent.messages.filter((m) => m.role !== "system"),
+  usage: agent.usage,                               // 可选，新增
 });
 ```
 
 恢复：
 
 ```ts
-agent.resume(record.messages);
+agent.resume(record.messages, record.usage);   // usage 可选
 ```
 
-`resume` 会丢掉存储里的 system、用当前的 system，并跳过开头孤立的 tool 结果。
+`resume` 会丢掉存储里的 system、用当前的 system，跳过开头孤立的 tool 结果，
+并把已存用量续到 `agent.usage` 上——否则下一轮保存的累计用量会小于已存值，
+差量就永远追不回来。
+
+### 事件层
+
+想直接读日志、自己构造事件，用 `openSession`/`append` 与门面导出的事件工具：
+
+```ts
+import {
+  createFileStore, openSession, append, foldSession, deriveStats,
+  userMessage, assistantMessage, toolResult, usageEvent, titleSet,
+  SESSION_FORMAT_VERSION,
+} from "./src/index";
+
+const store = createFileStore("/host/sessions");
+const opened = await store.open(id);                // 或跟随配置目录的 openSession(id)
+if (opened !== null) {
+  const { header, events, view } = opened;          // header.version === SESSION_FORMAT_VERSION
+  console.log(view.title, view.usage, deriveStats(view).turns);
+}
+
+await store.append(id, [
+  userMessage("帮我看看这个报错"),
+  assistantMessage("先读一下日志", [{ id: "c1", type: "function", function: { name: "read", arguments: "{}" } }]),
+  toolResult("c1", "文件不存在", true),
+  usageEvent(120, 45),
+  titleSet("排查报错"),
+]);
+```
+
+导出的会话符号：
+
+| 符号 | 说明 |
+|---|---|
+| `SESSION_FORMAT_VERSION` | 当前磁盘格式版本（1） |
+| `SessionEvent` / `SessionEventInput` | 已提交事件 / 待写入事件 |
+| `SessionHeader` / `SessionView` / `SessionStats` / `StoredSession` | header、投影视图、统计、`open` 的返回 |
+| `SessionRecord` / `SessionSummary` / `SessionStore` / `SessionLogStore` | 旧记录、列表摘要、旧接口、事件层接口 |
+| `openSession(id)` / `append(id, inputs)` | 跟随当前配置目录的事件层入口 |
+| `createFileStore` / `createMemoryStore` / `store` | 存储实现与缓存 |
+| `save` / `load` / `list` / `latest` / `newSessionId` / `titleFor` | 旧 API，语义不变 |
+| `userMessage` / `assistantMessage` / `toolResult` / `usageEvent` / `titleSet` / `recovered` | 事件构造器（校验后返回 `SessionEventInput`） |
+| `foldSession` | 事件 → `{ messages, title, usage }` 投影（纯函数） |
+| `deriveMessages` / `deriveUsage` | 单独取消息历史 / 用量投影；`foldSession` 就是它们的组合 |
+| `deriveStats` | 视图 → 消息计数 |
+| `parseEvent` / `encodeEvent` | 单条事件的校验/解码与编码（一行 JSON ⇄ 一个事件） |
+| `planRepair` | 事件 + 视图 → 待追加的收尾事件（`TOOL_OUTCOME_UNKNOWN`）；`open` 已自动调用 |
+
+### 兼容与边界
+
+- `createFileStore` / `createMemoryStore` 现在返回 `SessionLogStore`；它在结构上是
+  旧 `SessionStore` 的超集，只实现四个方法的宿主代码不用改。
+- `load(id)` 返回的 `SessionRecord` 多了可选 `usage`；旧记录没有这个字段。
+- 旧 `<id>.json`（v0）在首次 `load`/`open` 时自动迁移成 `<id>/` + `log/`，成功后删除旧文件。
+- 文件存储直接 `import fs/promises`，宿主 `nsh.json` 的 `capabilities.fs` 要放开读写；
+  没有数据根、也不给目录时用 `createMemoryStore()`，重启即丢。
+- 不承诺 `fsync` 级持久性：提交点是段文件与 header 的 `rename`，掉电语义由 nsh 运行时决定。
+  跨进程并发写同一会话也没有锁。
 
 ## 路径
 
@@ -272,7 +336,8 @@ flowchart LR
 | 技能搜索根 | workdir / repo / home | 同上，但 home 依赖宿主授权 |
 | 源码树 | 有 `.sessions/` | 不再出现 |
 
-已有的 `.sessions/` 不会自动迁移。迁移与否是宿主的决定，把 `*.json` 拷到新目录就行，格式一样。
+已有的 `.sessions/` 不会自动搬。v0 的 `<id>.json` 可以直接拷到新目录，第一次
+`load` 会迁移成 v1 目录；v1 会话已经是目录（`<id>/`），要整目录拷贝。
 
 ## 别做的事
 
