@@ -73,6 +73,13 @@ Git for Windows 的 bash 回 `/c/...` / `/d/...`，能直接映回盘符，启�
 证明存在的 Git bash」排在前面，WSL 只作兜底。路径来自 `%ProgramFiles%` / `%LOCALAPPDATA%`，
 不是某台机器的字面量。
 
+但仓库里共享的 `nsh.json` 只授权 `/bin/bash` 和裸名字：`process.execute` 是精确匹配，
+Windows 的绝对路径（Git bash、PowerShell 7）放进同一份清单会让 Linux 丢掉整个
+`capabilities.process`。所以 Windows 上默认回落到裸 `bash`（通常是 WSL）和裸
+`pwsh.exe` / `powershell.exe`（经 PATH）。想用 Git bash 的绝对路径，把
+`%ProgramFiles%\Git\bin\bash.exe` 加进**本机**的 `process.execute`；这份修改不要提交，
+否则 Linux 又回到同一个问题。
+
 一个都起不来时，错误文本直接点名要改的地方（`nsh.json` 的 `capabilities.process.execute`）
 和 `DSH_SHELL`，而不是把一串尝试失败丢给模型。不想动权限清单的话，`pwsh` 工具根本不需要 shell。
 
