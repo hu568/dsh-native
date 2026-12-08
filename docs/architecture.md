@@ -23,7 +23,8 @@ flowchart TB
     secf["secrets-file.ts<br/>凭据文件读写"]
     tools["tools/index.ts<br/>10 个工具的数组"]
     toolimpl["tools/*.ts<br/>每个工具一个文件"]
-    exec["tools/exec.ts<br/>process.spawn"]
+    exec["tools/exec.ts<br/>shell 候选链 + process.spawn"]
+    pwshexec["tools/pwsh-exec.ts<br/>PowerShell 候选链 + preamble"]
     sess["session.ts<br/>门面：目录推导 · store 缓存"]
     store["session-store.ts<br/>header + 段文件 · 迁移 · 修复落盘"]
     slog["session-log.ts<br/>事件 · fold 投影 · 修复计划"]
@@ -48,6 +49,7 @@ flowchart TB
     secf --> sec
     tools --> toolimpl
     toolimpl --> exec
+    toolimpl --> pwshexec
     toolimpl --> fs
     toolimpl --> cfg
     sess --> store
@@ -131,10 +133,11 @@ src/
   secrets-file.ts       .credentials.yaml 的解析、行级补丁、原子写、路径
   index.ts              公开门面：宿主只 import 这一层
   tools/
-    types.ts             Tool / ToolContext / Exec 契约与参数取值助手
-    exec.ts              process.spawn 的真实实现
+    types.ts             Tool / ToolContext / Exec / PwshExec 契约与参数取值助手
+    exec.ts              shell 候选链（DSH_SHELL → 平台推导 → 裸名字）+ process.spawn
+    pwsh-exec.ts         PowerShell 候选链、UTF-8 preamble、结局归类
     clip.ts              公共裁剪：按行/按字节的 head 与 tail、单行裁剪、截断提示
-    bash.ts read.ts write.ts edit.ts ls.ts grep.ts glob.ts
+    bash.ts pwsh.ts read.ts write.ts edit.ts ls.ts grep.ts glob.ts
     skill.ts             按名字取一个 SKILL.md 的正文
     web.ts               web_search：外部搜索（endpoint/key 从环境读）
     index.ts             构建期写死的注册表
@@ -155,6 +158,8 @@ docs/                    本目录
 | `sse.ts` | 纯函数：分帧、`choices[0].delta`、`usage` | 网络、状态 |
 | `tools/*` | 每个工具一件事，输入参数、输出字符串 | 权限判定、循环控制 |
 | `tools/types.ts` | 工具契约、`FsLike` 取值、参数助手 | 具体工具的语义 |
+| `tools/exec.ts` | 推导候选 shell、启动第一个能用的、记住它；把「被我们停掉」和「命令自己结束」分开 | 选哪个 shell 的权限（在 `nsh.json`）、命令语义 |
+| `tools/pwsh-exec.ts` | 推导候选 PowerShell、拼 preamble、区分启动失败与命令失败 | 同上 |
 | `fs.ts` | 8 个方法的抽象 + 内存实现 | 路径策略（在 `paths.ts`） |
 | `paths.ts` | 工作区 / 会话目录的推导链 | 目录创建（在 `session-store.ts`） |
 | `session.ts` | 目录选择、store 缓存、记录级 `save`/`load`/`list`/`latest`，转出 `openSession`/`append` | 事件语义、文件格式、何时保存（在 UI） |
@@ -177,7 +182,7 @@ docs/                    本目录
 | `session` + `session-projection` + `session-persistence-jsonl` + `session-format` | `session-log.ts` + `session-store.ts` + `session.ts` 三件套：事件溯源、段文件、投影与迁移；标题/用量/统计由投影得出 |
 | `system-prompt` + `working-directory` + `sandbox-policy` | `config.systemPrompt` + `paths.workdir()` + `nsh.json` |
 | `compaction-basic` + `image-offload` | `agent.ts` 的 `trimHistory`（保留 system，不拆散 tool 配对） |
-| `pty` + `terminal-bash` | `process.spawn`（nsh 没有 PTY，用一次性命令 + 超时等价） |
+| `pty` + `terminal-bash` | `process.spawn`（nsh 没有 PTY，用一次性命令 + 超时等价）；shell 由宿主的 `capabilities.process.execute` 决定，Windows 上另有一个 `pwsh` 工具 |
 
 ## 进程级的可变状态
 
@@ -190,9 +195,11 @@ docs/                    本目录
 | credentials 缓存 | `secrets-file.ts` | 每次调用 stat `.credentials.yaml`，mtime 或 size 变了才重读 |
 | session store 缓存 | `session.ts` | `defaultDir()` 变了才换 store，旧 store 的按 id 队列一起丢弃 |
 | 每会话写队列 | `session-store.ts` | 每个 store 实例内按 id 串行化 append/save；store 被换或进程结束即失效 |
+| `chosen`（shell） | `tools/exec.ts` | 记住第一个真正启动的候选；它起不来时清空，下一条命令重走候选链；`resetShell()` 手动清 |
+| `chosen`（PowerShell） | `tools/pwsh-exec.ts` | 每个执行器实例一份（`processPwsh` 是模块级那一份）；记住的候选消失时退回完整候选表 |
 | `pinnedDataRoot` | `paths.ts` | `setDataRoot()` 固定，传 `null` 恢复默认 |
 | `pinnedPath` | `providers.ts` / `secrets-file.ts` | 测试与宿主用来固定文件路径 |
 
-前四项是运行时状态，后两项是给测试和宿主用的固定钩子。除此之外没有单例、没有事件总线、没有全局队列。
+前七项是运行时状态，后两项是给测试和宿主用的固定钩子。除此之外没有单例、没有事件总线、没有全局队列。
 
 `config` 的值来自 `process.env`，再被 `.env` 里的非空值覆盖；`pinnedDataRoot` 决定 `sessionDir()` 的推导起点。

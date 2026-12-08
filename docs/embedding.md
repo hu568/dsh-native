@@ -29,7 +29,7 @@ src/providers.ts     # client.ts 无条件 import 它，所以是必需项
 src/secrets.ts       # 同上：providers.ts 靠它解析 apiKeyEnv
 src/secrets-file.ts  # 同上：引用落到 .credentials.yaml
 src/skills.ts        # 可选：不用技能就不复制（只有 skill 工具与 UI 用到）
-src/tools/           # 整个目录，或只挑要的工具
+src/tools/           # 整个目录，或只挑要的工具（pwsh 工具要连 pwsh-exec.ts 一起拿）
 ```
 
 `providers.ts` 看着可选，其实不是：`client.ts` 无条件 `import { loadProviders, resolveProvider }`。真要去掉它，得同时改 `client.ts` 的 `requestBody` / `requestTarget`，那就不是「复制」而是「改写」了。
@@ -49,6 +49,8 @@ src/tools/           # 整个目录，或只挑要的工具
 ```
 
 不用 `bash` 与 `pwsh` 两个命令工具就不用 `process`；不用 `web_search` 就不用把搜索服务的域名加进去。
+
+`process.env` 要按名申请执行器推导候选要读的那几个：`PATH`、`HOME`、`USERPROFILE`，Windows 上还有 `ProgramFiles`、`ProgramW6432`、`LOCALAPPDATA`、`SystemRoot`，以及 `DSH_SHELL`（想指定优先试哪个 shell 时）。缺了它们，Windows 上的 Git bash 与 PowerShell 7 绝对路径候选就不会出现，只剩裸名字。
 
 跨平台时 `process.execute` 应当是一份**只写 POSIX 绝对路径与裸名字**的清单，运行时执行器取第一个真正能启动的（POSIX 上 `/bin/bash`，Windows 上回落到裸 `pwsh.exe` / `powershell.exe` / `bash`）：
 
@@ -81,6 +83,8 @@ flowchart LR
 ```
 
 `tests/host.test.ts` 就是这条承诺的执行版本：它只用门面导出，一旦需要深引，说明门面有洞。
+
+工具层的类型导出了 `Exec` / `ExecResult` / `PwshExec` / `PwshResult` / `Tool` / `ToolContext`。宿主要注入自己的 PowerShell 执行器，写一个 `(command, cwd, timeoutMs, signal?) => Promise<PwshResult>` 放进 `ToolContext.pwsh` 即可；`PwshResult` 比 `ExecResult` 多两个必填字段（`timedOut` / `aborted`）和一个 `executable`，因为 Windows 上「被我们停掉」与「命令自己失败」的退出码一模一样，只有实测事实能区分。
 
 ## 最小宿主
 
@@ -307,11 +311,13 @@ await store.append(id, [
 
 ```mermaid
 flowchart TD
-    A["宿主什么都不设"] --> B["workdir(): dirname(dataDir) → appRoot → /"]
-    A --> C["sessionDir(): <data>/assistant/sessions → <app>/.sessions → 内存"]
+    A["宿主什么都不设"] --> B["workdir(): dirname(dataDir) → appRoot → 家目录 → 空串"]
+    A --> C["sessionDir(): &lt;data&gt;/assistant/sessions → &lt;app&gt;/.sessions → 内存"]
     A --> D["setDataRoot('/tmp/host-data')<br/>固定数据根（测试 / 无 process 权限）"]
     A --> E["config.workdir / config.sessionDir<br/>宿主自己管目录"]
 ```
+
+每一级算出来是根（`/` 或盘根 `D:\`）就当成「没有这个目录」，交给下一级；`workdir()` 的最后一格是 `USERPROFILE` / `HOME`，再没有就是空串，由工具层落回进程目录。详见[会话与路径 · 根不是目录](./sessions-and-paths.md#根不是目录)。
 
 ## 变量前缀：多个宿主共用一份 .env
 
@@ -356,6 +362,6 @@ flowchart LR
 ## 别做的事
 
 - 别深引 `src/` 内部的模块。门面之外的路径不承诺稳定。
-- 别指望它是沙箱。`nsh.json` 的 `capabilities` 是唯一的权限面；本仓库默认是「整个 home 可读写 + bash 能跑任何命令」。
+- 别指望它是沙箱。`nsh.json` 的 `capabilities` 是唯一的权限面；本仓库默认是「整个 home 可读写 + 清单里的 shell 与 PowerShell 能跑任何命令」。
 - 别指望插件化。工具集是数组，加就是改代码，这是设计而非缺陷。
 - 别在 `onEvent` 里抛错。那会终止整轮，变成 `done: error`。

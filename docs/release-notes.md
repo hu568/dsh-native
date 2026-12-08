@@ -68,7 +68,63 @@ node scripts/check-docs.mjs
 
 没有装真浏览器时，脚本用 jsdom 顶上：它没有布局引擎，于是脚本给 `getBBox()` 等测量函数提供了按字符数估算的实现。这对「图能不能渲染、节点会不会互相压住」足够用，但不是像素级预览。真要在本地肉眼看，用 VS Code 的 Markdown 预览或 GitHub 都行。
 
-## 本次发行：v0.2.0
+## 本次发行：v0.3.0（Windows 适配）
+
+让同一份代码在 Windows 与 POSIX 上跑同一份测试基线。工具从 9 个变成 10 个（新增 `pwsh`），
+shell 不再写死 `/bin/bash`，路径与盘根、命令结局的判定各自收进一个模块。
+
+### 内容
+
+- `src/tools/pwsh.ts` + `src/tools/pwsh-exec.ts`（新）：`pwsh` 工具与它的执行器。每次调用是一个全新的
+  `pwsh -NoLogo -NoProfile -NonInteractive -Command`，命令字符串作为单个 argv 元素交给 PowerShell；
+  前面拼 UTF-8 输出固定与面向模型的环境（`NO_COLOR` / `PAGER` / `GIT_PAGER`）。候选可执行文件是环境变量的
+  纯函数：PowerShell 7 → `%PATH%` 各目录 → Windows PowerShell 5.1 → 裸 `pwsh.exe` / `powershell.exe`，
+  取第一个真正启动的并记住；记住的那个消失时退回完整候选表。
+- `src/tools/exec.ts`（重写）：shell 候选链（`DSH_SHELL` → 平台推导 → 裸名字）取代写死的 `/bin/bash`；
+  按 nsh 0.8.1 实测的进程语义结算（只有 `stdout` / `stderr` / `exit`，没有 `close` 与 `error`）；
+  被我们停掉的子进程 `code` 归一成 `null`，另用 `timedOut` / `aborted` 说明原因；`cwd` 先绝对化。
+- `src/tools/types.ts`：`ExecResult` 增加可选的 `timedOut` / `aborted`；新增 `PwshResult` / `PwshExec`。
+- `src/index.ts`：门面补上 `PwshExec` / `PwshResult` 两个类型导出，宿主要注入自己的 PowerShell 执行器不用深引。
+- `src/tools/bash.ts`：状态行按实测事实渲染，被停掉的命令写 `exit code: signal` 加原因标记。
+- `src/fs.ts`：`cleanPath` 把 `\` 与 `/` 都当分隔符、盘符当根；`parentOf` 以「父不再变化」为终止条件，
+  盘根保持自己的斜杠；内存 fs 的目录播种用同一条规则，不再在 `D:/` 上原地打转。
+- `src/paths.ts`：`isDriveRoot` 把 `D:` / `D:\` / `D:/` 一并当成「没有自己的目录」；`appRootOf` 拆成纯函数
+  并按目标平台解析盘符路径；家目录读 `USERPROFILE` / `HOME` 环境变量（`os.homedir()` 要宿主授权）；
+  `workdir()` 的最后一格是空串而不是 `/`。
+- `src/ui/App.tsx`：标题栏的工作目录名按两种分隔符取最后一段；这一格是整行唯一 `flexShrink: 1` 的。
+- `nsh.json` / `tests/nsh.json`：`process.execute` 改为 `/bin/bash` 加裸名字共 7 条，`process.env` 放行
+  `HOME`、`DSH_SHELL` 等 10 个变量；`tests/nsh.json` 是一份 100644 的真实 JSON，不再是符号链接。
+- `tests/resolve-plugin.mjs`：拼路径交给 `node:path`，URL 用 `pathToFileURL`。
+
+### 和上游的有意差异（NSH 约束）
+
+1. nsh 的 `process.spawn` 不接受 `env`，所以面向模型的环境变量在 PowerShell 会话里赋值；效果对命令自己
+   启动的子进程一致。
+2. nsh 精确匹配 `capabilities.process.execute`，且清单里只要有一条在当前系统上不是合法绝对路径就丢掉整个
+   `capabilities.process`。因此共享清单只写 POSIX 绝对路径与裸名字，Windows 的绝对路径留在本机清单里。
+3. 没有 PTY，也没有持久 shell：每次调用都是一棵新进程树。
+
+### 质量
+
+| 检查 | 结果 |
+|---|---|
+| `nsh check` | 通过 |
+| `npm run test:unit` | 71 / 71 |
+| `nsh test tests` | 328 / 328（Windows 与 POSIX 同一份） |
+| `scripts/check-docs.mjs` | 48 条内链，0 断链 |
+| `scripts/check-diagrams.mjs` | 48 张 mermaid 图，0 失败 |
+
+### 已知边界
+
+- 共享清单在 Windows 上默认回落到裸 `bash`（通常是 WSL）与裸 `pwsh.exe` / `powershell.exe`；要用 Git for
+  Windows 的绝对路径，只能改本机清单，那份修改不要提交。
+- `pwsh` 执行器不做存在性探测，只认「真正启动」：Microsoft Store 的 App Execution Alias 探测得到、
+  `CreateProcess` 起不来，因此排在后面。
+- 5.1 下的非 ASCII stdin 可能被错误解码：preamble 只固定输出编码。
+- 以 `param(...)`、`#requires`、`using` 开头的命令在 preamble 下跑不了，`param(...)` 要包进 `& { … }`。
+- 发行时仍要对齐 `package.json` 与 `nsh.json` 的 `version`，并给 `nsh.json` 的 `build` 加一。
+
+## v0.2.0
 
 会话管理重构：从「一个 JSON 整文件重写」改为「只增不改的事件日志 + 不可变段文件」。
 拆自 deepseek-harness 的 `dsh-session` / `dsh-session-persistence-jsonl` /
@@ -258,6 +314,7 @@ dsh-native 是 deepseek-harness `packages/bundle/sdk-minimal` 的重写，对照
 
 | 版本 | 日期 | 说明 |
 |---|---|---|
+| v0.3.0 | 2026-12-08 | Windows 适配：新增 `pwsh` 工具，shell 改为候选链，路径与盘根、命令结局判定跨平台统一；门面补 `PwshExec` / `PwshResult` |
 | v0.2.0 | 2026-12-07 | 会话管理重构：事件溯源日志 + 段文件持久化，v0 会话自动迁移，崩溃修复与用量恢复；门面旧 API 不变 |
 | v0.1.3 | 2026-12-07 | 文档发行：去加粗、合并折行、术语对齐，`architecture.md` 的状态图改表（无代码改动） |
 | v0.1.2 | 2026-12-06 | 模型 key 移出配置：`apiKeyEnv` 引用加私有 `.credentials.yaml`；Command Code 端点；`resolveProvider()` 改为 async |

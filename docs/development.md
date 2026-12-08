@@ -4,9 +4,9 @@
 
 | 需要 | 说明 |
 |---|---|
-| nsh ≥ 0.7 | `curl -fsSL https://nsh.dev/install.sh | sh`，装到 `~/.local/bin` |
+| nsh | `curl -fsSL https://nsh.dev/install.sh | sh`，装到 `~/.local/bin`。执行器与 pwsh 执行器依赖的进程语义（只有 `stdout` / `stderr` / `exit`，没有 `close` 与 `error`）是在 0.8.1 上实测的 |
 | Node ≥ 22 | 只为了跑内核的纯逻辑单测（`node:test`），不参与应用运行 |
-| GTK 4 + WebKitGTK 6.0 | 只有 `.tsx` 用例需要，即使不画窗口。Debian/Ubuntu：`libgtk-4-1 libwebkitgtk-6.0-4` |
+| GTK 4 + WebKitGTK 6.0 | 只有 `.tsx` 用例需要，即使不画窗口；Windows 上不需要。Debian/Ubuntu：`libgtk-4-1 libwebkitgtk-6.0-4` |
 
 `.nsh/` 是 nsh 生成的类型与工具目录，不入库（见 `.gitignore`）。
 
@@ -91,8 +91,10 @@ Windows 与 POSIX 现在都跑这一份基线。两边的差异都收在下面�
 |---|---|
 | 路径分隔符与盘根 | `src/fs.ts` 的 `cleanPath` 把 `\` 折成 `/`，`parentOf` 以「父不再变化」为终止条件（`/` 与 `D:/` 都收敛） |
 | 哪个 shell 能跑 | `src/tools/exec.ts` 从环境推导候选，取第一个真正启动的；`DSH_SHELL` 可覆盖 |
+| 哪个 PowerShell 能跑 | `src/tools/pwsh-exec.ts` 的 `candidatePwshPaths` 是环境变量的纯函数，绝对候选之后回落到裸名字 |
 | 命令怎么算结束 | Windows 把强杀报成退出码 1、无信号，所以「被停掉」靠实测的 `timedOut` / `aborted` 判定，不看退出码 |
 | 应用目录 | `src/paths.ts` 把 `/` 与盘根都当成「没有自己的目录」，交回下一级回落 |
+| Node loader 拼路径 | `tests/resolve-plugin.mjs` 用 `node:path` 拼候选、用 `pathToFileURL` 转 URL（手写 `file://` + `D:\...` 是非法 URL） |
 
 跑之前先确认 `npm run test:unit` 与 `nsh check` 是通过的，那两条不依赖引擎、结论最稳。
 
@@ -125,6 +127,8 @@ flowchart LR
 ```
 
 代价是 Node 26 上会打两条运行时告警（`stripTypeScriptTypes` 的 ExperimentalWarning 与 `module.register()` 的 DeprecationWarning），不影响结果。
+
+拼路径一律交给 `node:path`，URL 一律用 `pathToFileURL`：`join(base, "index.ts")` 在 Windows 上得到 `D:\x\index.ts`，手写 `"file://" + 路径` 会拼出 `file://D:%5Cx%5Cy`，Node 直接判非法 URL。`resolve-hook.mjs` 注册插件也用 `new URL("./resolve-plugin.mjs", import.meta.url)`，不自己拼 `../`。
 
 ### 工具为什么能用内存 fs 测
 
@@ -241,6 +245,8 @@ flowchart TD
 | 重试已输出的流 | 屏幕上重复 token | `client.ts` 的 `emitted` 标志 |
 | 在渲染期 `Date.now()` | 行不更新 | 用 signal 存时间，或接受它是静态的 |
 | `process.env` 写入 | 静默无效 | `.env` 在 `config.ts` 内部合并 |
+| 清单里混入某一平台的绝对路径 | Linux 上整个 `capabilities.process` 被丢掉，bash / abort 用例全挂 | `process.execute` 只写 `/bin/bash` 与裸名字，见上文 |
+| `tests/nsh.json` 提交成符号链接 | POSIX 检出后指向那段 JSON 文本，`nsh test` 报 `File name too large` | 提交前 `git ls-files -s tests/nsh.json` 确认是 `100644` |
 
 ## 文档里的图
 
@@ -268,6 +274,8 @@ flowchart LR
 ```
 
 Node 20 在 runner 上已弃用，别降回去。本地能过 CI 的最小验证就是上面「四套检查」的前三条。
+
+CI 只跑 Linux。Windows 上的同一份基线是本地跑出来的，跨平台的差异都收在「测试基线」那张表里。
 
 ## 提交与发布
 

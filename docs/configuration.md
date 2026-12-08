@@ -56,6 +56,9 @@ flowchart TD
 | `DSH_API_KEY` | 默认前缀下的 key；换成别的前缀它就变成 `<前缀>API_KEY`，不再是这个名字 | — |
 
 数字项解析失败（`abc`、空串）就退回默认，不报错。
+
+`.env.example` 是这张表的可复制版本。
+
 ## 命令执行器用哪个 shell
 
 命令走哪个 shell **不是**代码决定的，是 `nsh.json` 的 `capabilities.process.execute` 决定的：
@@ -66,6 +69,8 @@ flowchart TD
 |---|---|
 | Windows | `DSH_SHELL` → `%ProgramFiles%\Git\bin\bash.exe` → `%LOCALAPPDATA%\Programs\Git\bin\bash.exe` → `bash`（PATH 里那个，通常是 WSL） |
 | POSIX | `DSH_SHELL` → `/bin/bash` → `bash` → `sh` |
+
+Windows 上 Git for Windows 的位置由 `%ProgramFiles%`（其次 `%ProgramW6432%`）与 `%LOCALAPPDATA%` 推导，环境里没有这些变量时这两条直接不出现在候选里。
 
 Windows 上这个顺序是量出来的：PATH 里的 `bash` 会解析到 `%SystemRoot%\System32\bash.exe`（WSL），
 它回给你 `/mnt/c/...` 这类路径——不是文件工具认的那棵树——而且启动花了 6.5 秒；
@@ -98,8 +103,7 @@ Windows 没有信号号，所以「是谁结束的」无法从退出状态反推
 只有命令自己结束时才写它真实的退出码。`spawn` 的 `cwd` 必须是绝对路径且在
 `capabilities.fs.write` 根内，所以执行器在 spawn 之前先把 `cwd` 绝对化。
 
-
-`.env.example` 是这张表的可复制版本。
+`pwsh` 工具不走这条链：它自己解析 PowerShell 的候选（见[工具系统 · pwsh](./tools.md#pwsh)），因此在没有 shell 的机器上也能跑命令。
 
 ## 变量前缀
 

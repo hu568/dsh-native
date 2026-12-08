@@ -92,7 +92,7 @@ flowchart TB
 { "command": "npm test" }
 ```
 
-用 `-lc <command>` 在 `ctx.cwd` 下跑，超时 `DSH_COMMAND_TIMEOUT_MS`（默认 300s）。**用哪个 shell 由宿主决定**：候选来自 `DSH_SHELL`、Git for Windows 的安装位置（由 `%ProgramFiles%` / `%LOCALAPPDATA%` 推导，不写死某台机器的路径）、`/bin/bash`、`bash`、`sh`，取第一个真正能启动的并记住它；一个都没授权时，错误文本直接指向 `nsh.json` 的 `capabilities.process.execute`。Windows 上通常没有 bash，那种情况下用 `pwsh` 工具。`DSH_SHELL` 必须是宿主放行的变量（`capabilities.process.env`）；DeepSeek Harness 导出的标记值 `1` 会被忽略。
+用 `-lc <command>` 在 `ctx.cwd` 下跑，超时 `DSH_COMMAND_TIMEOUT_MS`（默认 300s）。**用哪个 shell 由宿主决定**：候选链是 `DSH_SHELL` → 平台推导（POSIX 上 `/bin/bash`；Windows 上是 Git for Windows 的安装位置，由 `%ProgramFiles%` / `%ProgramW6432%` / `%LOCALAPPDATA%` 推导，不写死某台机器的路径）→ 裸名字 `bash`（POSIX 再加 `sh`），取第一个真正能启动的并记住它；一个都没授权时，错误文本直接指向 `nsh.json` 的 `capabilities.process.execute`。Windows 上通常没有 bash，那种情况下用 `pwsh` 工具。`DSH_SHELL` 必须是宿主放行的变量（`capabilities.process.env`）；DeepSeek Harness 导出的标记值 `1` 会被忽略。
 
 输出是 stdout 与 stderr 合并，按 `DSH_MAX_OUTPUT_LINES`（400 行）和 `DSH_MAX_LINE_LENGTH`（2000 字符/行）裁剪，保留前 N 行。
 
@@ -124,33 +124,39 @@ stderr 非空时以 `[stderr]` 分段接在 stdout 之后，不合并成一段�
 
 ### 选哪个 PowerShell
 
-Windows 上的可执行文件是运行时问题，不是常量：机器上可能只有 PowerShell 7、只有 Microsoft Store 版，或只有 Windows PowerShell 5.1。候选顺序（`candidatePwshPaths`，环境变量的纯函数）：
+Windows 上的可执行文件是运行时问题，不是常量：机器上可能只有 PowerShell 7、只有 Microsoft Store 版，或只有 Windows PowerShell 5.1。候选顺序（`candidatePwshPaths(env, configured, platform)`，环境变量的纯函数；非 Windows 上只有裸 `pwsh`）：
 
 1. 显式配置的路径（给定时它就是全部，不再往下试）
 2. `%ProgramFiles%\PowerShell\7\pwsh.exe`
-3. `%PATH%` 里每个目录下的 `pwsh.exe`
+3. `%PATH%` 里每个目录下的 `pwsh.exe`（去重，剥掉 `setx` 留下的引号）
 4. `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`（5.1 兜底）
+5. 裸 `pwsh.exe`
+6. 裸 `powershell.exe`
+
+最后两条是给跨平台清单留的：共享的 `nsh.json` 不能写 Windows 绝对路径（Linux 上只要有一条不是绝对路径，nsh 会丢掉整个 `capabilities.process`），所以绝对候选被拒之后必须回落到裸名字，由 nsh 经宿主 `PATH` 解析。
 
 ```mermaid
 flowchart TD
-    A["candidatePwshPaths(env)<br/>显式配置，或 7 → PATH → 5.1"] --> B["按顺序取下一个候选"]
+    A["candidatePwshPaths(env)<br/>显式配置，或 7 → PATH → 5.1 → 裸名字"] --> B["按顺序取下一个候选"]
     B --> C["spawn -NoLogo -NoProfile -NonInteractive -Command"]
     C --> D{"启动抛错?"}
     D -->|是| E{"还有候选?"}
-    D -->|否| F{"退出且零输出?"}
+    D -->|否| F{"带 error 且零输出?<br/>（超时不算）"}
     F -->|是| E
-    F -->|否| OK["记住它，后续调用直接用它"]
+    F -->|否| OK["记住它，后续调用先试它"]
     E -->|有| B
     E -->|没有| X["抛错：没有可用的 PowerShell"]
 ```
 
-第二条判定是实测来的：Microsoft Store 装法给的是一个 App Execution Alias，文件探测得到、`CreateProcess` 起不来（os error 1920），所以 `resolve.ts` 里「lstat 成功就当能用」在 nsh 下不够。**能启动才算数**，第一个真正跑起来的候选被记住，与 `exec.ts` 的 `chosen` 同一思路。
+第二条判定是实测来的：Microsoft Store 装法给的是一个 App Execution Alias，文件探测得到、`CreateProcess` 起不来（os error 1920），所以「文件存在就当能用」在 nsh 下不够。**能启动才算数**，第一个真正跑起来的候选被记住，与 `exec.ts` 的 `chosen` 同一思路；记住的那个日后消失（PowerShell 被卸载、Store 包被换掉）时退回完整候选表，不让一条死缓存让整段会话永久失败。
 
-nsh 只接受绝对路径的 `cwd`，所以执行器先拒绝相对路径，免得引擎的「没有权限」和候选顺延混在一起。
+判定「启动失败」的条件是三条同时成立：退出报告带 `error`、不是 `ETIMEDOUT`、stdout 与 stderr 都是空的。打印过东西再失败的命令是命令的失败，它的输出归模型。
+
+nsh 只接受绝对路径的 `cwd`，所以执行器先拒绝相对路径，免得引擎的「没有权限」和候选顺延混在一起；已经中止的调用一个进程都不起。
 
 ### 超时与中断
 
-Windows 报不出「被信号杀掉」：我们 kill 掉的进程以 **退出码 1、`signal: null`** 结束，和命令自己 `exit 1` 长得一模一样。引擎还会在超时时直接 reject，`err.code = "ETIMEDOUT"`。
+Windows 报不出「被信号杀掉」：我们 kill 掉的进程以 **退出码 1、`signal: null`** 结束，和命令自己 `exit 1` 长得一模一样。超时则由引擎在退出报告里带 `errorCode: "ETIMEDOUT"`。
 
 所以判定不靠退出码，靠我们自己实测的事实（`PwshResult` 的 `timedOut` / `aborted`）：
 

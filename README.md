@@ -22,17 +22,18 @@ nsh run                # 桌面窗口里跑
 
 `src/` 里只有 `ui/App.tsx` import 了 nsh 的界面 API，其余都是能在 Node 里直接跑的普通模块。工具不直接碰 `fs/promises`，走注入的 `ctx.fs`；`Agent` 的 tools、system prompt、fs、transport 都可以替换；路径和会话目录跟随宿主数据根。
 
-所以嵌进别的应用的方式是复制文件，不是装依赖：把 `src/` 的内核（不含 `ui/`）和 `src/tools/` 拿过去，自己写界面或直接调 `runLoop`，宿主 `nsh.json` 里声明网络、文件读写、`/bin/bash` 三项 capability。细节见 [docs/embedding.md](./docs/embedding.md)。
+所以嵌进别的应用的方式是复制文件，不是装依赖：把 `src/` 的内核（不含 `ui/`）和 `src/tools/` 拿过去，自己写界面或直接调 `runLoop`，宿主 `nsh.json` 里声明网络、文件读写、命令执行三类 capability。细节见 [docs/embedding.md](./docs/embedding.md)。
 
 会话存储是三件套：`session.ts`（门面：目录与记录 API）、`session-store.ts`（header + 段文件持久化、旧格式迁移）、`session-log.ts`（事件模型与投影）。保存只追加新事件，已有记录不再整文件重写；旧的 `<id>.json` 会在首次载入时迁移。详见 [docs/sessions-and-paths.md](./docs/sessions-and-paths.md)。
 
-内核（`src/` 去掉 `ui/`）三千多行，含注释，想通读一遍不算费劲。
+内核（`src/` 去掉 `ui/`）六千多行，含注释，想通读一遍不算费劲。
 
 ## 内置工具
 
 | 工具 | 干什么 |
 |---|---|
-| `bash` | 跑命令，返回退出码和输出，有超时，可中断 |
+| `bash` | 跑 shell 命令，返回退出码和输出，有超时，可中断；用哪个 shell 由宿主的权限清单决定 |
+| `pwsh` | 跑 PowerShell 命令，同一个返回形状；Windows 上没有 bash 时用它 |
 | `read` | 按行读文件，带行号，可分页 |
 | `write` | 覆盖写整个文件，自动建父目录 |
 | `edit` | 精确替换，支持一次传多段互不重叠的 `edits` |
@@ -43,6 +44,8 @@ nsh run                # 桌面窗口里跑
 | `web_search` | 外部搜索，结果带来源 |
 
 工具就这些，`src/tools/index.ts` 里一个数组写死，构建期确定，没有运行时加载，也没有 `mcp_*`。参数、输出形状和裁剪规则见 [docs/tools.md](./docs/tools.md)。
+
+POSIX 与 Windows 跑同一份代码、同一份测试基线：路径分隔符与盘根、哪个 shell 能启动、命令怎么算结束，各自收在 `src/fs.ts`、`src/paths.ts`、`src/tools/exec.ts`、`src/tools/pwsh-exec.ts` 里，没有第二套平台分支。
 
 ## 配置
 
@@ -99,11 +102,13 @@ nsh test --target tui tests/e2e.test.tsx   # 端到端，真模型 + 真 bash
 nsh check                                  # 类型检查
 ```
 
-测试只扫 `tests/`，不会把 `TMP/` 之类的目录卷进来。CI 在 ubuntu-24.04 上跑同样的几项，见 [test.yml](./.github/workflows/test.yml)。
+测试只扫 `tests/`，不会把 `TMP/` 之类的目录卷进来。CI 在 ubuntu-24.04 上跑同样的几项，见 [test.yml](./.github/workflows/test.yml)；Windows 上跑的是同一份基线，跨平台差异收在 [docs/development.md](./docs/development.md#测试基线) 的那张表里。
 
 ## 权限
 
-`nsh.json` 的 `capabilities` 是全部权限来源：`fs` 放开 `${homeDir}` 读写，`process` 只放行 `/bin/bash`，`network.hosts` 是域名白名单。这份配置基本等于开发机全权限，别当沙箱用；要收紧就改这一个文件。
+`nsh.json` 的 `capabilities` 是全部权限来源：`fs` 放开仓库目录、`${homeDir}`、`${pluginDir}` 读写，`process.execute` 放行 `/bin/bash` 与 `bash` / `sh` / `pwsh` / `pwsh.exe` / `powershell` / `powershell.exe` 这些裸名字，`process.env` 按名申请 `PATH`、`HOME`、`ProgramFiles` 等 10 个变量，`network.hosts` 是 34 条域名的白名单。这份配置基本等于开发机全权限，别当沙箱用；要收紧就改这一个文件。
+
+`process.execute` 是精确匹配，裸名字由 nsh 经宿主 `PATH` 解析；清单里不能混入某一平台的绝对路径（Linux 上只要有一条不是绝对路径，nsh 会丢掉整个 `capabilities.process`），所以 Windows 的 Git bash / PowerShell 绝对路径只留在本机清单里。
 
 ## 文档
 

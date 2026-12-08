@@ -525,7 +525,7 @@ flowchart TD
 | 模块就在应用目录里（`App.tsx` 在根、`src/paths.ts` 在根下），nsh 给出根相对路径 `/src/paths.ts` | `appRoot()` 是 `""`，不是 `D:` |
 | 打包产物没有自己的目录（合成根解析成 `/`） | `appRoot()` 是 `""` |
 | 数据根直接挂在盘根下（`D:\.dsh`），`dirname` 是 `D:\` | 跳过，继续问 `appRoot()` / 家目录 |
-| 家目录也没授权（`os.homedir()` 抛） | `workdir()` 是 `""`，工具层落回进程目录 |
+| 家目录也读不到（`USERPROFILE` 与 `HOME` 都没授予） | `workdir()` 是 `""`，工具层落回进程目录 |
 
 Windows 上这条界线踩过一次：旧守卫只拒绝 `/`，于是 `D:` 被当成应用目录返回，会话目录
 变成 `D:\.sessions`，每次读写都被 `capabilities.fs` 拒绝。现在 `isDriveRoot()` 把
