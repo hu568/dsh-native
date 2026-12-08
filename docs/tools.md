@@ -92,7 +92,7 @@ flowchart TB
 { "command": "npm test" }
 ```
 
-用 `-lc <command>` 在 `ctx.cwd` 下跑，超时 `DSH_COMMAND_TIMEOUT_MS`（默认 300s）。**用哪个 shell 由宿主决定**：候选来自 `DSH_SHELL`、Git for Windows 的安装位置（由 `%ProgramFiles%` / `%LOCALAPPDATA%` 推导，不写死某台机器的路径）、`/bin/bash`、`bash`、`sh`，取第一个真正能启动的并记住它；一个都没授权时，错误文本直接指向 `nsh.json` 的 `capabilities.process.execute`。Windows 上通常没有 bash，那种情况下用 `pwsh` 工具。
+用 `-lc <command>` 在 `ctx.cwd` 下跑，超时 `DSH_COMMAND_TIMEOUT_MS`（默认 300s）。**用哪个 shell 由宿主决定**：候选来自 `DSH_SHELL`、Git for Windows 的安装位置（由 `%ProgramFiles%` / `%LOCALAPPDATA%` 推导，不写死某台机器的路径）、`/bin/bash`、`bash`、`sh`，取第一个真正能启动的并记住它；一个都没授权时，错误文本直接指向 `nsh.json` 的 `capabilities.process.execute`。Windows 上通常没有 bash，那种情况下用 `pwsh` 工具。`DSH_SHELL` 必须是宿主放行的变量（`capabilities.process.env`）；DeepSeek Harness 导出的标记值 `1` 会被忽略。
 
 输出是 stdout 与 stderr 合并，按 `DSH_MAX_OUTPUT_LINES`（400 行）和 `DSH_MAX_LINE_LENGTH`（2000 字符/行）裁剪，保留前 N 行。
 

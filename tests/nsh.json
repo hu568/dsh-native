@@ -56,24 +56,25 @@
     },
     "process": {
       "execute": [
-        "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
-        "pwsh.exe",
-        "pwsh",
-        "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-        "powershell.exe",
-        "powershell",
-        "/bin/bash",
         "bash",
-        "C:\\Program Files\\Git\\bin\\bash.exe"
+        "bash.exe",
+        "sh",
+        "pwsh",
+        "pwsh.exe",
+        "powershell",
+        "powershell.exe"
       ],
       "env": [
         "ProgramFiles",
+        "ProgramW6432",
         "SystemRoot",
         "PATH",
+        "HOME",
         "USERPROFILE",
         "LOCALAPPDATA",
         "TEMP",
-        "TMP"
+        "TMP",
+        "DSH_SHELL"
       ]
     }
   }

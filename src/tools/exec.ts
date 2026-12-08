@@ -30,6 +30,7 @@
 
 import process from "process";
 import { isAbsolute, join, resolve } from "path";
+import { mergedEnvironment } from "../config";
 import type { ExecResult } from "./types";
 
 type Child = ReturnType<typeof process.spawn>;
@@ -85,7 +86,10 @@ export function shellCandidates(
   };
   // An explicit choice wins over the platform's guess: a host that names one
   // shell means it, and a name here that is not granted still fails loudly.
-  add((env["DSH_SHELL"] ?? "").trim(), "named by DSH_SHELL");
+  // DeepSeek Harness itself exports DSH_SHELL=1 to mark a shell environment;
+  // that is a marker, not an executable, so numeric values are ignored.
+  const named = (env["DSH_SHELL"] ?? "").trim();
+  if (named.length > 0 && !/^\d+$/.test(named)) add(named, "named by DSH_SHELL");
   if (windows) {
     // Derived, not hardcoded: a Git for Windows install lives under the system
     // Program Files or the per-user Programs folder, whichever the env proves.
@@ -101,10 +105,10 @@ export function shellCandidates(
   return candidates;
 }
 
-/** The environment as the host grants it; `{}` when there is no process env. */
+/** The environment as the host grants it, with `.env` laid over it; `{}` when there is none. */
 function environment(): Record<string, string> {
   try {
-    return process.env as Record<string, string>;
+    return mergedEnvironment();
   } catch {
     return {};
   }

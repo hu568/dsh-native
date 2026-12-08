@@ -7,7 +7,7 @@
  * 给下一级回落，而不是把一个假的目录交给会话层。
  */
 
-import { dirname, join, resolve } from "path";
+import { dirname, isAbsolute, join, resolve } from "path";
 import process from "process";
 import { config } from "./config";
 
@@ -53,9 +53,17 @@ export function appRoot(): string {
 export function appRootOf(moduleUrl: string): string {
   try {
     const raw = modulePath(moduleUrl);
+    // URL 形态的盘符路径会多一个前导 "/"（"/D:/app/App.tsx"）；裸 Windows 路径
+    // （"D:/app/src/x.ts"）没有。去掉它之后两者都是 "D:/..."。
     const here = /^\/[A-Za-z]:[\\/]/.test(raw) ? raw.slice(1) : raw;
     if (!here.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(here)) return "";
-    const root = resolve(dirname(here), "..");
+    const drive = /^[A-Za-z]:[\\/]/.test(here);
+    // POSIX 上 "D:/app" 不是绝对路径，resolve() 会把它接到当前目录后面；盘符
+    // 路径本来就是一个完整的 Windows 路径，先补一个根再解析，最后去掉补上的
+    // 那一个 "/"，结果在哪个平台上都是 "D:/..." 的形状。
+    const absolute = drive && !isAbsolute(here) ? "/" + here : here;
+    let root = resolve(dirname(absolute), "..");
+    if (drive && absolute !== here && root.startsWith("/")) root = root.slice(1);
     // "" 是一个解析不出目录的相对模块；"/" 是 POSIX 根；"D:" / "D:\" 是盘根。
     // 三种都不是「这个应用自己的目录」。
     if (root === "" || root === "/" || isDriveRoot(root)) return "";

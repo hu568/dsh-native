@@ -50,17 +50,19 @@ src/tools/           # 整个目录，或只挑要的工具
 
 不用 `bash` 与 `pwsh` 两个命令工具就不用 `process`；不用 `web_search` 就不用把搜索服务的域名加进去。
 
-跨平台时 `process.execute` 应当是一份列出所有候选的清单，运行时取第一个真正能启动的（POSIX 上 `/bin/bash`，Windows 上是 `powershell.exe` 或 Git for Windows 的 `bash.exe`）：
+跨平台时 `process.execute` 应当是一份**只写可执行文件名**的清单，运行时执行器取第一个真正能启动的（POSIX 上 `/bin/bash`，Windows 上是 `powershell.exe` 或 Git for Windows 的 `bash.exe`）：
 
 ```json
 {
   "process": {
-    "execute": ["/bin/bash", "bash", "powershell.exe", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"]
+    "execute": ["bash", "bash.exe", "sh", "pwsh", "pwsh.exe", "powershell", "powershell.exe"]
   }
 }
 ```
 
-`fs` 的根必须是绝对路径或宿主占位符，没有「当前目录」这种写法；`process.env` 决定子进程能看到哪些环境变量（nsh 默认只给 PATH / SystemRoot / USERPROFILE 等少数几个）。
+nsh 按文件名匹配，所以清单里写 `bash` 也能启动 `/bin/bash`。不要在这里混入某一平台的绝对路径：清单里只要有一条在当前系统上不是合法绝对路径（例如 Linux 上的 `C:\Program Files\...`），nsh 会把整个 `capabilities.process` 丢掉。
+
+`fs` 的根必须是绝对路径或宿主占位符，没有「当前目录」这种写法。`process.env` 列的是**额外**放行的变量：nsh 默认只给语言、终端能力这类展示元数据（`LANG`、`LC_*`、`TERM`），`PATH`、`HOME`、`USERPROFILE` 都不在其中，要由应用按名申请。
 
 ## 门面
 

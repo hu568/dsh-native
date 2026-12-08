@@ -76,6 +76,8 @@ Git for Windows 的 bash 回 `/c/...` / `/d/...`，能直接映回盘符，启�
 一个都起不来时，错误文本直接点名要改的地方（`nsh.json` 的 `capabilities.process.execute`）
 和 `DSH_SHELL`，而不是把一串尝试失败丢给模型。不想动权限清单的话，`pwsh` 工具根本不需要 shell。
 
+`DSH_SHELL` 要能被应用读到，必须列进 `nsh.json` 的 `capabilities.process.env`（本仓库已列）。注意 DeepSeek Harness 自己也会导出 `DSH_SHELL=1` 作为「这是 shell 环境」的标记；执行器忽略纯数字值，不会把 `1` 当成可执行文件去 spawn。
+
 ### 被我们停掉的命令不是「退出码 1」
 
 实测 nsh 0.8.1：`process.spawn` 只有 `stdout` / `stderr` / `exit` 三种事件（没有 `close`、
