@@ -108,7 +108,7 @@ export {
   unsetRef,
 } from "./secrets-file";
 export type { SecretsDocument } from "./secrets-file";
-export type { Exec, ExecResult, Tool, ToolContext } from "./tools/types";
+export type { Exec, ExecResult, PwshExec, PwshResult, Tool, ToolContext } from "./tools/types";
 export type {
   AgentEvent,
   ChatResult,
