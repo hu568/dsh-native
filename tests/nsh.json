@@ -1,1 +1,80 @@
-../nsh.json
+{
+  "name": "dsh-native",
+  "id": "dev.nsh.dshnative",
+  "version": "0.2.0",
+  "build": 5,
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "api.deepseek.com",
+        "*.deepseek.com",
+        "localhost",
+        "127.0.0.1",
+        "[::1]",
+        "api.openai.com",
+        "*.openai.com",
+        "openrouter.ai",
+        "*.openrouter.ai",
+        "api.moonshot.cn",
+        "*.moonshot.cn",
+        "open.bigmodel.cn",
+        "*.bigmodel.cn",
+        "dashscope.aliyuncs.com",
+        "*.dashscope.aliyuncs.com",
+        "*.volces.com",
+        "api.siliconflow.cn",
+        "*.siliconflow.cn",
+        "api.groq.com",
+        "*.groq.com",
+        "api.ollama.com",
+        "*.ollama.com",
+        "api.tavily.com",
+        "*.tavily.com",
+        "api.search.brave.com",
+        "*.brave.com",
+        "google.serper.dev",
+        "*.serper.dev",
+        "api.bing.microsoft.com",
+        "*.bing.com",
+        "serpapi.com",
+        "*.serpapi.com",
+        "api.commandcode.ai",
+        "*.commandcode.ai"
+      ]
+    },
+    "fs": {
+      "read": [
+        "D:\\CODE\\dsh-native",
+        "${homeDir}",
+        "${pluginDir}"
+      ],
+      "write": [
+        "D:\\CODE\\dsh-native",
+        "${homeDir}",
+        "${pluginDir}"
+      ]
+    },
+    "process": {
+      "execute": [
+        "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "pwsh.exe",
+        "pwsh",
+        "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "powershell.exe",
+        "powershell",
+        "/bin/bash",
+        "bash",
+        "C:\\Program Files\\Git\\bin\\bash.exe"
+      ],
+      "env": [
+        "ProgramFiles",
+        "SystemRoot",
+        "PATH",
+        "USERPROFILE",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP"
+      ]
+    }
+  }
+}
