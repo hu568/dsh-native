@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![nsh](https://img.shields.io/badge/runs%20on-Native%20Shell-6b8afd.svg)](https://nsh.dev)
 
-把 DeepSeek Harness 的最小 agent 内核（`packages/bundle/sdk-minimal`）用 [Native Shell](https://nsh.dev) 重写了一遍：一个 agent 循环，9 个内置工具，终端和桌面窗口跑同一份代码。循环语义、工具声明、消息格式都对着原版来，去掉的是外面那圈脚手架——没有插件系统，没有 cordis，没有动态加载，也没有对外的 SDK / JSON-RPC 服务，界面就在应用里。
+把 DeepSeek Harness 的最小 agent 内核（`packages/bundle/sdk-minimal`）用 [Native Shell](https://nsh.dev) 重写了一遍：一个 agent 循环，10 个内置工具，终端和桌面窗口跑同一份代码。循环语义、工具声明、消息格式都对着原版来，去掉的是外面那圈脚手架——没有插件系统，没有 cordis，没有动态加载，也没有对外的 SDK / JSON-RPC 服务，界面就在应用里。
 
 对外只有 [src/index.ts](./src/index.ts) 一个口子（`Agent` / `Tool` / `Transport` / `FsLike` / `SessionStore` 等），想搬进自己的 nsh 应用从这里拿。环境变量前缀沿用了 `DSH_`，没改。
 

@@ -48,7 +48,19 @@ src/tools/           # 整个目录，或只挑要的工具
 }
 ```
 
-不用 `bash` 工具就不用 `process`；不用 `web_search` 就不用把搜索服务的域名加进去。
+不用 `bash` 与 `pwsh` 两个命令工具就不用 `process`；不用 `web_search` 就不用把搜索服务的域名加进去。
+
+跨平台时 `process.execute` 应当是一份列出所有候选的清单，运行时取第一个真正能启动的（POSIX 上 `/bin/bash`，Windows 上是 `powershell.exe` 或 Git for Windows 的 `bash.exe`）：
+
+```json
+{
+  "process": {
+    "execute": ["/bin/bash", "bash", "powershell.exe", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"]
+  }
+}
+```
+
+`fs` 的根必须是绝对路径或宿主占位符，没有「当前目录」这种写法；`process.env` 决定子进程能看到哪些环境变量（nsh 默认只给 PATH / SystemRoot / USERPROFILE 等少数几个）。
 
 ## 门面
 

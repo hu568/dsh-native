@@ -21,7 +21,7 @@ flowchart TB
     prov["providers.ts<br/>provider.json 解析"]
     sec["secrets.ts<br/>引用文法 · normalizeApiKey"]
     secf["secrets-file.ts<br/>凭据文件读写"]
-    tools["tools/index.ts<br/>9 个工具的数组"]
+    tools["tools/index.ts<br/>10 个工具的数组"]
     toolimpl["tools/*.ts<br/>每个工具一个文件"]
     exec["tools/exec.ts<br/>process.spawn"]
     sess["session.ts<br/>门面：目录推导 · store 缓存"]
