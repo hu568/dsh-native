@@ -1,6 +1,6 @@
 # dsh-native 开发文档
 
-dsh-native 把 DeepSeek Harness 的最小 agent 内核（`packages/bundle/sdk-minimal`）用 [Native Shell](https://nsh.dev) 重写成了 TSX 应用：一个 agent 循环加 9 个工具，一层公开门面，没有插件系统，没有 cordis，没有动态加载。
+dsh-native 把 DeepSeek Harness 的最小 agent 内核（`packages/bundle/sdk-minimal`）用 [Native Shell](https://nsh.dev) 重写成了 TSX 应用：一个 agent 循环加 10 个工具，一层公开门面，没有插件系统，没有 cordis，没有动态加载。
 
 ## 按目的选读
 
@@ -14,7 +14,7 @@ dsh-native 把 DeepSeek Harness 的最小 agent 内核（`packages/bundle/sdk-mi
 |---|---|
 | [架构总览](./architecture.md) | 模块图、一条消息的完整旅程、目录结构和各自的责任 |
 | [agent 循环](./agent-loop.md) | `runLoop` 的不变量、历史裁剪、并发调用、中断与重试的边界 |
-| [工具系统](./tools.md) | 工具契约、9 个工具的参数与输出形状、裁剪规则、加一个工具的做法 |
+| [工具系统](./tools.md) | 工具契约、10 个工具的参数与输出形状、裁剪规则、加一个工具的做法 |
 | [配置与 provider](./configuration.md) | 环境变量全表、`.env` 与变量前缀、`provider.json` 的优先级、凭据文件与 `apiKeyEnv` |
 | [会话与路径](./sessions-and-paths.md) | 事件溯源日志、段文件布局、投影与迁移、崩溃修复、数据根与工作目录的推导链 |
 | [技能](./skills.md) | `SKILL.md` 的发现顺序、frontmatter 解析、注入 system 的方式 |
@@ -34,7 +34,7 @@ flowchart LR
     C --> S["SSE"]
     S --> R["ChatResult"]
     R --> L
-    L -->|runTool| T["9 个工具之一"]
+    L -->|runTool| T["10 个工具之一"]
     T -->|字符串结果回填| L
     L --> E["AgentEvent"]
     E --> UI["UI 的转录行 / 宿主自己订阅"]

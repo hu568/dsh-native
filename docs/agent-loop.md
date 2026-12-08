@@ -72,7 +72,7 @@ flowchart TD
 ```ts
 const agent = new Agent("persona", "/work", {
   transport,          // 注入的 HTTP，缺省 fetch
-  tools,              // 注入的工具集，缺省 src/tools 的 9 个
+  tools,              // 注入的工具集，缺省 src/tools 的 10 个
   fs,                 // 注入的文件系统，缺省 realFs
   systemFor,          // 每请求重算 system，缺省用构造时的字符串
   cwd,                // 覆盖第二个参数
