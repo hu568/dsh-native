@@ -16,6 +16,8 @@ export interface ToolContext {
   fs?: FsLike;
   /** Runs a shell command; the real one when absent. */
   exec?: Exec;
+  /** Runs a PowerShell command; the real one when absent. Injected separately, so a test can drive the pwsh tool without a PowerShell on the host. */
+  pwsh?: PwshExec;
   /** Aborts the tool's work when the user interrupts the turn. */
   signal?: AbortSignal;
 }
@@ -26,10 +28,47 @@ export interface ExecResult {
   stderr: string;
   /** The exit status, \`null\` when a signal ended the child. */
   code: number | null;
+  /**
+   * The runtime ended it at its deadline. Optional — a fake \`Exec\` in a test
+   * need not model it — but the real runner always sets it when it happens,
+   * because on Windows a force-kill is exit code 1 with no signal: the number
+   * alone cannot tell "timed out" from "the command failed".
+   */
+  timedOut?: boolean;
+  /** This process ended it because the turn was aborted. */
+  aborted?: boolean;
 }
 
 /** Runs \`command\` in \`cwd\`, ending it after \`timeoutMs\` or when \`signal\` aborts. */
 export type Exec = (command: string, cwd: string, timeoutMs: number, signal?: AbortSignal) => Promise<ExecResult>;
+
+/**
+ * What one PowerShell command produced. The three extras exist because the
+ * shell tool has to tell the model *how* a command ended: Windows reports a
+ * force-kill as exit code 1 with no signal, so the exit status alone cannot
+ * separate "the command failed" from "we stopped it".
+ */
+export interface PwshResult extends ExecResult {
+  /** The runtime ended it at its deadline instead of the command exiting. */
+  timedOut: boolean;
+  /** The caller's abort ended it. */
+  aborted: boolean;
+  /** The executable that ran it: the first candidate that actually launched. */
+  executable: string;
+}
+
+/**
+ * Runs \`command\` through PowerShell in \`cwd\`. A second seam next to
+ * \`Exec\` rather than a flag on it: a bash string and a PowerShell string are
+ * different languages with different argv, and only this one has to say which
+ * \`pwsh\` ran and whether a kill was ours.
+ */
+export type PwshExec = (
+  command: string,
+  cwd: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+) => Promise<PwshResult>;
 
 /** Clips each line to \`maxLineLength\` and marks where it was cut. */
 export function clipLines(text: string, maxLineLength: number): string {
