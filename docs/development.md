@@ -72,7 +72,7 @@ node -e "const a=require('./nsh.json'),b=require('./tests/nsh.json');if(JSON.str
 三个容易踩的点：
 
 - `fs` 的根必须是绝对路径，没有「当前目录」占位符。`${pluginDir}` 在 `nsh test` 下解析到用户 home（**不是**仓库目录），`${appDir}` 不是合法占位符（会被忽略并警告），相对的 `.` / `..` 不授予任何权限。因此这里写的是本机绝对路径 `D:\CODE\dsh-native`，**换机器要改**。
-- `process.execute` 只写可执行文件名（`bash`、`pwsh.exe`），不写某一平台的绝对路径。nsh 按文件名匹配，所以执行器照样可以 spawn 运行时解析出来的绝对路径；而清单里只要有一条在当前系统上不是合法绝对路径（例如 Linux 上的 `C:\Program Files\...`），nsh 会把整个 `capabilities.process` 丢掉并警告，bash 与 abort 用例全挂。
+- `process.execute` 是**精确匹配**：`/bin/bash` 与 `bash` 是两项不同的授权，裸名字由 nsh 通过宿主 `PATH` 解析。清单里不要混入某一平台的绝对路径——Linux 上只要有一条不是绝对路径（例如 `C:\Program Files\...`），nsh 会把整个 `capabilities.process` 丢掉并警告，bash 与 abort 用例全挂。所以这里只写 `/bin/bash` 与裸名字；Windows 的 Git bash / PowerShell 绝对路径不在共享清单里，执行器在绝对候选被拒后回落到裸名字（`pwsh.exe` / `powershell.exe` / `bash`）。要钉死本机 Git bash 的绝对路径，只能改本机清单，那就不再跨平台。
 - `network.hosts` 必须镜像过去。缺了它，`fetch` 在能力检查阶段就被拒绝，网络打桩的用例会假失败。
 
 ### 测试基线
@@ -83,7 +83,7 @@ node -e "const a=require('./nsh.json'),b=require('./tests/nsh.json');if(JSON.str
 |---|---|
 | `nsh check` | 通过 |
 | `npm run test:unit` | 71 / 71 |
-| `nsh test tests` | 327 / 327 |
+| `nsh test tests` | 328 / 328 |
 
 Windows 与 POSIX 现在都跑这一份基线。两边的差异都收在下面几处，不再有「某个平台少跑几条」的说法：
 

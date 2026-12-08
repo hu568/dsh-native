@@ -56,8 +56,8 @@
     },
     "process": {
       "execute": [
+        "/bin/bash",
         "bash",
-        "bash.exe",
         "sh",
         "pwsh",
         "pwsh.exe",
