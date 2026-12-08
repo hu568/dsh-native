@@ -99,6 +99,13 @@ export function candidatePwshPaths(
     (systemRoot.length > 0 ? systemRoot : "C:\\Windows") +
       "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
   );
+  // A manifest that must also work on POSIX cannot grant the absolute Windows
+  // paths above (nsh rejects the whole list on Linux when one entry is not
+  // absolute there). Bare names are valid on both, so they stay as the last
+  // resort: nsh resolves them through the host's PATH, where PowerShell 7 and
+  // 5.1 installers put them.
+  add("pwsh.exe");
+  add("powershell.exe");
   return candidates;
 }
 

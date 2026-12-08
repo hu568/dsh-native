@@ -173,14 +173,17 @@ describe("pwsh executable resolution", () => {
     expect(envOf({}, "PATH")).toBe("");
   });
 
-  test("walks PowerShell 7, then PATH, then Windows PowerShell 5.1", () => {
+  test("walks PowerShell 7, then PATH, then Windows PowerShell 5.1, then bare names", () => {
     const candidates = candidatePwshPaths(winEnv, "", "win32");
     expect(candidates[0]).toBe("C:\\Program Files\\PowerShell\\7\\pwsh.exe");
     expect(candidates).toContain("C:\\One\\pwsh.exe");
     expect(candidates).toContain("C:\\Two\\pwsh.exe");
-    expect(candidates[candidates.length - 1]).toBe(
+    expect(candidates).toContain(
       "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
     );
+    // A portable manifest can only grant bare names; the absolute candidates
+    // above are then refused and these keep the tool usable through PATH.
+    expect(candidates.slice(-2)).toEqual(["pwsh.exe", "powershell.exe"]);
   });
 
   test("strips the quotes setx leaves around a PATH entry", () => {
@@ -203,16 +206,17 @@ describe("pwsh executable resolution", () => {
     // nsh concatenates the host's PATH halves, so the same directory shows up
     // several times; without deduping, one "not installed" becomes a dozen retries.
     const once = candidatePwshPaths({ ProgramFiles: "C:\\PF", SystemRoot: "C:\\W", Path: "C:\\A;C:\\A;C:\\B" }, "", "win32");
-    expect(once).toHaveLength(4);
-    expect(new Set(once).size).toBe(4);
+    expect(once).toHaveLength(6);
+    expect(new Set(once).size).toBe(6);
   });
 
   test("falls back to the conventional roots when the environment is silent", () => {
     const candidates = candidatePwshPaths({}, "", "win32");
     expect(candidates[0]).toBe("C:\\Program Files\\PowerShell\\7\\pwsh.exe");
-    expect(candidates[candidates.length - 1]).toBe(
+    expect(candidates).toContain(
       "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
     );
+    expect(candidates[candidates.length - 1]).toBe("powershell.exe");
   });
 });
 
@@ -323,11 +327,35 @@ describe("pwsh executor", () => {
     await expect(exec("Get-Date", "C:\\work", 1000)).rejects.toThrow("no PowerShell this app may run");
     expect(tried).toContain("C:\\Program Files\\PowerShell\\7\\pwsh.exe");
     expect(tried).toContain("C:\\Store\\pwsh.exe");
-    // The 5.1 fallback is the last thing tried: on a host with no pwsh at all,
-    // that is the one that must still run.
-    expect(tried[tried.length - 1]).toBe(
+    // Absolute 5.1 is tried before the bare names; with a portable manifest
+    // only the bare names are granted, and they are the last resort.
+    expect(tried).toContain(
       "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
     );
+    expect(tried[tried.length - 1]).toBe("powershell.exe");
+  });
+
+  test("a portable manifest that grants only bare names still finds PowerShell", async () => {
+    // Linux cannot accept a list with Windows absolute paths: nsh refuses the
+    // whole capability. A manifest both desktops can share therefore grants
+    // only bare names, and the executor has to fall through to them.
+    const tried: string[] = [];
+    const exec = createPwshExec((executable: string) => {
+      tried.push(executable);
+      if (executable !== "powershell.exe") {
+        throw Object.assign(
+          new Error("`" + executable + "` is not granted by capabilities.process.execute"),
+          { code: "ERR_ACCESS_DENIED" },
+        );
+      }
+      const child = new FakeChild({ stdout: "5.1" }, { code: 0, signal: null });
+      queueMicrotask(() => child.drive());
+      return child;
+    }, envOfWin, "win32");
+    const out = await exec("Get-Date", "C:\\work", 1000);
+    expect(out.stdout).toBe("5.1");
+    expect(out.executable).toBe("powershell.exe");
+    expect(tried[tried.length - 1]).toBe("powershell.exe");
   });
 
   test("the failure names each distinct reason once instead of every path", async () => {
@@ -341,8 +369,8 @@ describe("pwsh executor", () => {
       message = err instanceof Error ? err.message : String(err);
     }
     // Every candidate failed the same way; the reader gets a count, not a wall.
-    expect(message).toContain("3 candidate(s) refused");
-    expect(message).toContain("ENOENT (3 candidate(s))");
+    expect(message).toContain("5 candidate(s) refused");
+    expect(message).toContain("ENOENT (5 candidate(s))");
   });
 
   test("a candidate that dies without printing is a launch failure, not a result", async () => {
