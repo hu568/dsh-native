@@ -319,7 +319,7 @@ describe("pwsh executor", () => {
       tried.push(executable);
       // The Store alias exists on disk but CreateProcess refuses it.
       throw new Error(executable.includes("Store") ? "os error 1920" : "ENOENT");
-    }, envOfWin);
+    }, envOfWin, "win32");
     await expect(exec("Get-Date", "C:\\work", 1000)).rejects.toThrow("no PowerShell this app may run");
     expect(tried).toContain("C:\\Program Files\\PowerShell\\7\\pwsh.exe");
     expect(tried).toContain("C:\\Store\\pwsh.exe");
@@ -333,7 +333,7 @@ describe("pwsh executor", () => {
   test("the failure names each distinct reason once instead of every path", async () => {
     const exec = createPwshExec(() => {
       throw new Error("ENOENT");
-    }, envOfWin);
+    }, envOfWin, "win32");
     let message = "";
     try {
       await exec("Get-Date", "C:\\work", 1000);
@@ -355,7 +355,7 @@ describe("pwsh executor", () => {
           ? new FakeChild({ stdout: "5.1" }, { code: 0, signal: null })
           : new FakeChild({}, { code: 1, signal: null, error: "系统无法访问此文件。", errorCode: "1920" }),
       ),
-      envOfWin,
+      envOfWin, "win32",
     );
     const out = await exec("Get-Date", "C:\\work", 1000);
     expect(out.stdout).toBe("5.1");
@@ -368,7 +368,7 @@ describe("pwsh executor", () => {
 
   test("remembers the executable that worked, so later calls start there", async () => {
     const tried: string[] = [];
-    const exec = createPwshExec(spawner(tried, () => new FakeChild({ stdout: "ok" }, { code: 0, signal: null })), envOfWin);
+    const exec = createPwshExec(spawner(tried, () => new FakeChild({ stdout: "ok" }, { code: 0, signal: null })), envOfWin, "win32");
     await exec("a", "C:\\work", 1000);
     expect(tried.length).toBe(1);
     await exec("b", "C:\\work", 1000);
@@ -392,7 +392,7 @@ describe("pwsh executor", () => {
       const child = new FakeChild({ stdout: "second" }, { code: 0, signal: null });
       queueMicrotask(() => child.drive());
       return child;
-    }, envOfWin);
+    }, envOfWin, "win32");
     const first = await exec("Get-Date", "C:\\work", 1000);
     expect(first.stdout).toBe("first");
     const second = await exec("Get-Date", "C:\\work", 1000);
@@ -401,7 +401,7 @@ describe("pwsh executor", () => {
   });
 
   test("a command that printed output and then failed is a result, not a launch failure", async () => {
-    const exec = createPwshExec(spawner([], () => new FakeChild({ stdout: "half" }, { code: 3, signal: null })), envOfWin);
+    const exec = createPwshExec(spawner([], () => new FakeChild({ stdout: "half" }, { code: 3, signal: null })), envOfWin, "win32");
     const out = await exec("boom", "C:\\work", 1000);
     expect(out.code).toBe(3);
     expect(out.stdout).toBe("half");
@@ -410,7 +410,7 @@ describe("pwsh executor", () => {
   test("classifies the runtime's deadline as a timeout, not as an exit code 1", async () => {
     const exec = createPwshExec(
       spawner([], () => new FakeChild({ stdout: "partial" }, { code: 1, signal: null, error: "process timed out", errorCode: "ETIMEDOUT" })),
-      envOfWin,
+      envOfWin, "win32",
     );
     const out = await exec("Start-Sleep 99", "C:\\work", 50);
     expect(out.timedOut).toBe(true);
@@ -432,7 +432,7 @@ describe("pwsh executor", () => {
         child.drive();
       }, 0);
       return child;
-    }, envOfWin);
+    }, envOfWin, "win32");
     const out = await exec("Start-Sleep 99", "C:\\work", 10_000, controller.signal);
     expect(out.aborted).toBe(true);
     expect(out.timedOut).toBe(false);
@@ -445,7 +445,7 @@ describe("pwsh executor", () => {
     const exec = createPwshExec(() => {
       spawned += 1;
       return new FakeChild({}, { code: 0, signal: null });
-    }, envOfWin);
+    }, envOfWin, "win32");
     const controller = new AbortController();
     controller.abort();
     const out = await exec("x", "C:\\work", 1000, controller.signal);
@@ -454,14 +454,14 @@ describe("pwsh executor", () => {
   });
 
   test("refuses a relative cwd, which the runtime cannot honour", async () => {
-    const exec = createPwshExec(() => new FakeChild({}, { code: 0, signal: null }), envOfWin);
+    const exec = createPwshExec(() => new FakeChild({}, { code: 0, signal: null }), envOfWin, "win32");
     await expect(exec("x", ".", 1000)).rejects.toThrow("cwd must be absolute");
   });
 
   test("a runtime error on a launched command reaches stderr", async () => {
     const exec = createPwshExec(
       spawner([], () => new FakeChild({ stdout: "out" }, { code: 1, signal: null, error: "output over the limit", errorCode: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" })),
-      envOfWin,
+      envOfWin, "win32",
     );
     const out = await exec("big", "C:\\work", 1000);
     expect(out.code).toBe(1);

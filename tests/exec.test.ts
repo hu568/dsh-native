@@ -53,6 +53,17 @@ describe("the shells a host may run", () => {
       "sh",
     ]);
   });
+
+  test("the harness's numeric marker is not mistaken for a shell", () => {
+    // DeepSeek Harness exports DSH_SHELL=1 into every shell it starts. The app
+    // reads the same name for its override, so the marker must not become an
+    // executable: on this host that would be a doomed spawn before every command.
+    expect(shellCandidates("linux", { DSH_SHELL: "1" }).map((candidate) => candidate.executable)).toEqual([
+      "/bin/bash",
+      "bash",
+      "sh",
+    ]);
+  });
 });
 
 describe("what a spawn failure means", () => {

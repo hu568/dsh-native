@@ -59,7 +59,9 @@ error nsh.json is not JSON: expected value at line 1 column 1
 filesystem read of `D:\CODE\dsh-native\package.json` is not granted by capabilities.fs.read
 ```
 
-所以它是一份**手写镜像**：`capabilities` 与根 `nsh.json` 逐字段一致。**改权限必须两处一起改**，这是这份文件唯一的维护成本。现在是 34 条 `network.hosts`、`fs.read` / `fs.write` 各 3 个根、9 条 `process.execute`、7 条 `process.env`。
+所以它是一份**手写镜像**：`capabilities` 与根 `nsh.json` 逐字段一致。**改权限必须两处一起改**，这是这份文件唯一的维护成本。现在是 34 条 `network.hosts`、`fs.read` / `fs.write` 各 3 个根、7 条 `process.execute`、10 条 `process.env`。
+
+只把 JSON 内容写进去还不够：这个文件必须以 **100644 的普通文件**提交。Windows 上符号链接被检成文本文件时，编辑内容再提交，git 里仍然是 `120000`（符号链接）；Linux 检出后它就是一个指向那段 JSON 文本的符号链接，`nsh test` 会报 `File name too long` / `nsh.json is not JSON`。提交前用 `git ls-files -s tests/nsh.json` 确认第一列是 `100644`，不是 `120000`。
 
 两边是否还对得上，一条命令就能查：
 
@@ -67,9 +69,10 @@ filesystem read of `D:\CODE\dsh-native\package.json` is not granted by capabilit
 node -e "const a=require('./nsh.json'),b=require('./tests/nsh.json');if(JSON.stringify(a.capabilities)!==JSON.stringify(b.capabilities)){console.error('tests/nsh.json 的 capabilities 与根 nsh.json 不一致');process.exit(1)}console.log('capabilities 一致')"
 ```
 
-两个容易踩的点：
+三个容易踩的点：
 
 - `fs` 的根必须是绝对路径，没有「当前目录」占位符。`${pluginDir}` 在 `nsh test` 下解析到用户 home（**不是**仓库目录），`${appDir}` 不是合法占位符（会被忽略并警告），相对的 `.` / `..` 不授予任何权限。因此这里写的是本机绝对路径 `D:\CODE\dsh-native`，**换机器要改**。
+- `process.execute` 只写可执行文件名（`bash`、`pwsh.exe`），不写某一平台的绝对路径。nsh 按文件名匹配，所以执行器照样可以 spawn 运行时解析出来的绝对路径；而清单里只要有一条在当前系统上不是合法绝对路径（例如 Linux 上的 `C:\Program Files\...`），nsh 会把整个 `capabilities.process` 丢掉并警告，bash 与 abort 用例全挂。
 - `network.hosts` 必须镜像过去。缺了它，`fetch` 在能力检查阶段就被拒绝，网络打桩的用例会假失败。
 
 ### 测试基线
@@ -80,7 +83,7 @@ node -e "const a=require('./nsh.json'),b=require('./tests/nsh.json');if(JSON.str
 |---|---|
 | `nsh check` | 通过 |
 | `npm run test:unit` | 71 / 71 |
-| `nsh test tests` | 326 / 326 |
+| `nsh test tests` | 327 / 327 |
 
 Windows 与 POSIX 现在都跑这一份基线。两边的差异都收在下面几处，不再有「某个平台少跑几条」的说法：
 

@@ -209,19 +209,28 @@ function message(err: unknown): string {
 export function createPwshExec(
   spawn: PwshSpawn,
   env: () => Record<string, string> = mergedEnvironment,
+  platform: string = process.platform,
 ): PwshExec {
+  const windows = isWindows(platform);
   let chosen = "";
   return async (command, cwd, timeoutMs, signal) => {
     // nsh 只接受绝对路径；相对路径在它那里会报成"没有权限"，与这里的候选
-    // 顺延混在一起就没人看得懂了。
-    if (!isAbsolute(cwd)) throw new Error("pwsh: cwd must be absolute, got: " + cwd);
+    // 顺延混在一起就没人看得懂了。按目标平台判断，测试才能在 POSIX 上
+    // 钉住 Windows 的 "C:\..." 路径。
+    // nsh 的 "path" 不导出 win32，所以 Windows 的绝对路径由盘符/UNC 前缀判断。
+    const absolute = windows
+      ? /^(?:[A-Za-z]:[\\/]|\\\\)/.test(cwd)
+      : isAbsolute(cwd);
+    if (!absolute) throw new Error("pwsh: cwd must be absolute, got: " + cwd);
     if (signal?.aborted) {
       return { stdout: "", stderr: "", code: null, timedOut: false, aborted: true, executable: "" };
     }
     const skipped: string[] = [];
     // 记住的那个先试；它要是不见了（PowerShell 被卸载、Store 包被换掉），
     // 这一条命令不能就此永久失败：清掉缓存，退回完整候选表重来一遍。
-    for (const candidate of chosen.length > 0 ? [chosen, ...candidatePwshPaths(env())] : candidatePwshPaths(env())) {
+    for (const candidate of chosen.length > 0
+      ? [chosen, ...candidatePwshPaths(env(), "", platform)]
+      : candidatePwshPaths(env(), "", platform)) {
       if (skipped.some((entry) => entry.startsWith(candidate + ": "))) continue;
       const argv = pwshArgv(candidate, command);
       let child: PwshChild;
