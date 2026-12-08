@@ -477,8 +477,9 @@ fork、sqlite 查询、zstd 压缩；历史格式 v2+；后台自动迁移；改
 flowchart TD
     subgraph W["workdir()"]
         W1["DSH_WORKDIR"] -->|空| W2["dirname(process.dataDir)"]
-        W2 -->|空| W3["appRoot()"]
-        W3 -->|空| W4["/"]
+        W2 -->|"空，或上一级是根"| W3["appRoot()"]
+        W3 -->|空| W4["USERPROFILE / HOME"]
+        W4 -->|空| W5["空串（调用方落回进程目录）"]
     end
     subgraph S["sessionDir()"]
         S1["DSH_SESSION_DIR"] -->|空| S2["&lt;dataDir&gt;/assistant/sessions"]
@@ -512,10 +513,47 @@ flowchart TD
 落在 `<appRoot>/.sessions`。这就是为什么仓库里有一个 `.sessions/`，它已被
 `.gitignore` 忽略。
 
+### 根不是目录
+
+三条链的每一级都可能算出「根」：POSIX 的 `/`，Windows 的盘根 `D:\`，以及
+`path.resolve("/src", "..")` 在 Windows 上给出的盘符相对根 `D:`。它们看起来像路径，
+却都不是哪个应用的目录，谁也不能往里写。所以规则只有一条：**解析到根就是没有这个目录**，
+交给下一级回落。
+
+| 情形 | 结果 |
+|---|---|
+| 模块就在应用目录里（`App.tsx` 在根、`src/paths.ts` 在根下），nsh 给出根相对路径 `/src/paths.ts` | `appRoot()` 是 `""`，不是 `D:` |
+| 打包产物没有自己的目录（合成根解析成 `/`） | `appRoot()` 是 `""` |
+| 数据根直接挂在盘根下（`D:\.dsh`），`dirname` 是 `D:\` | 跳过，继续问 `appRoot()` / 家目录 |
+| 家目录也没授权（`os.homedir()` 抛） | `workdir()` 是 `""`，工具层落回进程目录 |
+
+Windows 上这条界线踩过一次：旧守卫只拒绝 `/`，于是 `D:` 被当成应用目录返回，会话目录
+变成 `D:\.sessions`，每次读写都被 `capabilities.fs` 拒绝。现在 `isDriveRoot()` 把
+`D:`、`D:\`、`D:/` 一并挡掉。
+
+`workdir()` 的最后一格是 `USERPROFILE` / `HOME`（读环境，不调 `os.homedir()`——后者要
+宿主授权 `capabilities.homeDir`，没授权就抛），再没有就是 `""`。**不是 `/`**：Windows 上
+`/` 解析成当前盘的根，那是管理员都未必能写的目录，把它交给工具等于让每条命令都失败。
+
 `appRoot()` 从 `import.meta.url` 推：`file:` 与 `asset:` 两种 URL 都会先解码成
-原生路径。打包产物如果没有自己的目录（合成根解析成 `/`），`appRoot()` 返回 `""`，
-因为 `/` 不是任何人的应用目录。`modulePath(url)` 单独暴露，因为 web 目标的
-`asset://` 前缀和桌面端的 `file://` 不一样。
+原生路径。推导逻辑拆成了纯函数 `appRootOf(url)`，因为真正的 `import.meta.url` 由构建
+决定，测试没法把它换成「根相对形态」再跑一遍，而这条路径恰恰在 Windows 上出过错。
+`modulePath(url)` 单独暴露，因为 web 目标的 `asset://` 前缀和桌面端的 `file://` 不一样。
+
+### 两种路径写法是同一个文件
+
+`fs.cleanPath()` 把 `\` 和 `/` 都当分隔符，并把盘符当成根：`D:\repo\work` 与
+`D:\repo/work` 归一化后都是 `D:/repo/work`。
+
+为什么需要这条：工具层用 `node:path` 解析，Windows 上产出反斜杠；而测试里的内存树是按
+作者写的键播种的（可能用 `join()`，也可能是 `/` 字面量）。只归一化其中一种写法，同一个
+文件就有了两个名字——一次实测里，被播种的 `nsh.json` 因此读不到，网络白名单检查被静默
+跳过。代价是：POSIX 上文件名里真带反斜杠会被当成两个路径段。真实目录树不带这种名字，
+换一个统一写法是划算的。
+
+盘根同样是根：`parentOf("D:/")` 返回它自己，`cleanPath("D:/")` 保持 `D:/`。这条让
+「向上找 `.git`」在盘根处**终止**，而不是原地打转。`tests/fs.test.ts` 与
+`tests/paths.test.ts` 钉住这三条。
 
 ## 复制进宿主之后会发生什么
 

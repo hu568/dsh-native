@@ -1,5 +1,6 @@
 import { describe, expect, test } from "nsh/test";
-import { createMemoryFs, realFs } from "../src/fs";
+import { resolve } from "path";
+import { cleanPath, createMemoryFs, realFs } from "../src/fs";
 import { bash } from "../src/tools/bash";
 import { glob } from "../src/tools/glob";
 import { grep } from "../src/tools/grep";
@@ -9,6 +10,17 @@ import { fsOf } from "../src/tools/types";
 import type { Exec } from "../src/tools/types";
 
 const cwd = ".";
+
+/**
+ * A path the tools and the memory fs agree on: resolved to an absolute path, then
+ * written the way the file system normalizes it (see `cleanPath`) — absolute on
+ * every platform, "/" between segments. The memory tree and the tool arguments
+ * both go through `at`, so they cannot drift apart on a platform's own spelling.
+ */
+const at = (base: string, ...parts: string[]): string => cleanPath(resolve(base, ...parts));
+
+/** Where the memory-tree cases keep their files; absolute on every platform. */
+const WORK = at("/work");
 
 /** A stand-in for the real runner. */
 function fakeExec(result: { stdout?: string; stderr?: string; code?: number | null }): Exec {
@@ -50,8 +62,8 @@ describe("tool context", () => {
 
 describe("read tool", () => {
   test("numbers lines and honours offset and limit", async () => {
-    const fs = createMemoryFs({ "/work/lines.txt": "one\ntwo\nthree\nfour\n" });
-    const text = await read.run({ path: "lines.txt", offset: 2, limit: 2 }, { cwd: "/work", fs });
+    const fs = createMemoryFs({ [at(WORK, "lines.txt")]: "one\ntwo\nthree\nfour\n" });
+    const text = await read.run({ path: at(WORK, "lines.txt"), offset: 2, limit: 2 }, { cwd: WORK, fs });
     const lines = text.split("\n");
     expect(lines[0]).toBe("    2| two");
     expect(lines[1]).toBe("    3| three");
@@ -66,8 +78,8 @@ describe("read tool", () => {
   });
 
   test("an empty file says so", async () => {
-    const fs = createMemoryFs({ "/work/empty.txt": "" });
-    expect(await read.run({ path: "empty.txt" }, { cwd: "/work", fs })).toBe("(empty file)");
+    const fs = createMemoryFs({ [at(WORK, "empty.txt")]: "" });
+    expect(await read.run({ path: at(WORK, "empty.txt") }, { cwd: WORK, fs })).toBe("(empty file)");
   });
 
   test("reports a missing file as an error", async () => {
@@ -85,10 +97,11 @@ describe("read tool", () => {
 
 describe("write tool", () => {
   test("creates missing directories, then writes the whole file", async () => {
-    const fs = createMemoryFs({ "/work/keep.txt": "x" });
-    const text = await write.run({ path: "deep/new/file.txt", content: "hello" }, { cwd: "/work", fs });
-    expect(text).toBe("wrote 5 bytes to /work/deep/new/file.txt");
-    expect(await fs.readFile("/work/deep/new/file.txt", "utf8")).toBe("hello");
+    const fs = createMemoryFs({ [at(WORK, "keep.txt")]: "x" });
+    const target = at(WORK, "deep/new/file.txt");
+    const text = await write.run({ path: target, content: "hello" }, { cwd: WORK, fs });
+    expect(text).toBe("wrote 5 bytes to " + target);
+    expect(await fs.readFile(target, "utf8")).toBe("hello");
   });
 });
 

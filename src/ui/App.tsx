@@ -370,7 +370,13 @@ export function Root() {
         <Text style={{ color: colors.foreground, fontSize: fontSizes.title, fontWeight: "600" }}>dsh-native</Text>
         <Text style={{ color: colors.muted, fontSize: fontSizes.small }}>{config.model}</Text>
         <Text testID="session" style={{ color: colors.muted, fontSize: fontSizes.small }}>{"#" + sessionLabel()}</Text>
-        <Text testID="workdir" style={{ color: colors.muted, fontSize: fontSizes.small }}>{baseName(workdir())}</Text>
+        {/* Only this cell gives up room: a Windows user name is wider than
+            "dsh-native", and without shrinking the working directory the row
+            overflows and the phase (the last cell) is laid out past the edge —
+            the app then reads as if it had no phase at all. */}
+        <Text testID="workdir" style={{ flexShrink: 1, color: colors.muted, fontSize: fontSizes.small }}>
+          {baseName(workdir())}
+        </Text>
         <View style={{ flex: 1 }} />
         <Text testID="usage" style={{ color: colors.muted, fontSize: fontSizes.small }}>{formatTokens(tokens()) + " tok"}</Text>
         <Text testID="phase" style={{ color: busy() ? colors.accent : colors.muted, fontSize: fontSizes.small }}>
@@ -477,9 +483,15 @@ export function relativeTime(at: number, now: number = Date.now()): string {
   return new Date(at).toISOString().slice(0, 10);
 }
 
-/** A directory's own name, for the header. */
+/**
+ * A directory's own name, for the header.
+ *
+ * Both separators count: nsh hands the app a Windows path ("D:\\CODE\\app") on
+ * that desktop, and splitting on "/" alone would put the whole path in the
+ * header, pushing the token count and the phase off the row.
+ */
 function baseName(path: string): string {
-  const parts = path.split("/").filter((part) => part.length > 0);
+  const parts = path.split(/[\\/]/).filter((part) => part.length > 0);
   return parts.length === 0 ? path : parts[parts.length - 1];
 }
 

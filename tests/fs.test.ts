@@ -1,5 +1,6 @@
 import { describe, expect, test } from "nsh/test";
-import { cleanPath, createMemoryFs, parentOf, realFs } from "../src/fs";
+import { join, resolve } from "path";
+import { cleanPath, createMemoryFs, isRootPath, parentOf, realFs } from "../src/fs";
 
 describe("cleanPath", () => {
   test("drops empty and dot parts, keeps the leading slash", () => {
@@ -14,6 +15,24 @@ describe("cleanPath", () => {
     expect(cleanPath("/../a")).toBe("/a");
     expect(cleanPath("a/../../b")).toBe("../b");
   });
+
+  test("treats a backslash as a separator, so both spellings of one path meet", () => {
+    // The measured Windows failure: a tool resolves through node:path and hands
+    // back "D:\repo\work", while a memory fs was seeded with "D:\repo/work".
+    // Two names for one file meant a seeded manifest could not be read.
+    expect(cleanPath("D:\\a\\b")).toBe("D:/a/b");
+    expect(cleanPath("D:\\a/b\\\\c")).toBe("D:/a/b/c");
+    expect(cleanPath("/a\\b\\..\\c")).toBe("/a/c");
+  });
+
+  test("a drive letter is a root of its own", () => {
+    expect(cleanPath("D:/")).toBe("D:/");
+    expect(cleanPath("D:\\")).toBe("D:/");
+    expect(cleanPath("d:")).toBe("d:/");
+    expect(cleanPath("D:/a/../..")).toBe("D:/");
+    // A drive is absolute: ".." cannot climb above it, unlike a relative path.
+    expect(cleanPath("a/../../b")).toBe("../b");
+  });
 });
 
 describe("parentOf", () => {
@@ -23,6 +42,18 @@ describe("parentOf", () => {
     expect(parentOf("/a")).toBe("/");
     expect(parentOf("/")).toBe("/");
   });
+
+  test("a drive root is a directory and its own parent", () => {
+    // parentOf("D:/a") must not answer "D:" — that is a drive-relative
+    // reference, not a directory, and walking from it never terminates.
+    expect(parentOf("D:/a")).toBe("D:/");
+    expect(parentOf("D:/a/b")).toBe("D:/a");
+    expect(parentOf("D:/")).toBe("D:/");
+    expect(parentOf("D:\\a\\b")).toBe("D:/a");
+    expect(isRootPath("D:/")).toBe(true);
+    expect(isRootPath("/")).toBe(true);
+    expect(isRootPath("D:/a")).toBe(false);
+  });
 });
 
 describe("memory fs: files", () => {
@@ -31,6 +62,20 @@ describe("memory fs: files", () => {
     expect(await fs.readFile("/work/a.txt", "utf8")).toBe("hello");
     expect(await fs.readFile("/work/./a.txt", "utf8")).toBe("hello");
     await expect(fs.readFile("/work/nope.txt", "utf8")).rejects.toThrow("ENOENT");
+  });
+
+  test("a path built with join() and written with slashes name the same file", async () => {
+    // The other measured Windows failure: the seed key came from appRoot() +
+    // "/nsh.json" while the tool read join(appRoot(), "nsh.json").
+    const root = resolve("/repo");
+    const seeded = createMemoryFs({ [root + "/nsh.json"]: "{}" });
+    expect(await seeded.readFile(join(root, "nsh.json"), "utf8")).toBe("{}");
+    expect(await seeded.exists(join(root, "nsh.json"))).toBe(true);
+    // And the other way round: written with join(), read with "/".
+    const written = createMemoryFs();
+    await written.mkdir(root, { recursive: true });
+    await written.writeFile(join(root, "x.txt"), "hi");
+    expect(await written.readFile(root + "/x.txt", "utf8")).toBe("hi");
   });
 
   test("writes, then reads back, and reports the size it counts", async () => {
@@ -92,6 +137,21 @@ describe("memory fs: directories", () => {
     const fs = createMemoryFs();
     await expect(fs.stat("/gone")).rejects.toThrow("ENOENT");
     await expect(fs.readdir("/gone")).rejects.toThrow("ENOENT");
+  });
+
+  test("a tree seeded on a drive letter terminates, lists and nests", async () => {
+    // The regression that stopped the whole suite: touchDirs walked up from
+    // "D:/..." and only ever stopped at "/", so it spun on "D:/" for two seconds
+    // and every case timed out. Seeding a drive-letter tree must finish fast.
+    const fs = createMemoryFs({
+      "D:\\repo\\work\\a.txt": "x",
+      "D:/repo/work/sub/b.txt": "y",
+    });
+    expect(await fs.readFile("D:/repo/work/a.txt", "utf8")).toBe("x");
+    expect((await fs.readdir("D:/repo/work")).map((entry) => entry.name).sort()).toEqual(["a.txt", "sub"]);
+    expect(await fs.exists("D:/repo")).toBe(true);
+    // The drive root is a directory too, and it is nobody's special case.
+    expect((await fs.stat("D:/")).isDirectory()).toBe(true);
   });
 });
 

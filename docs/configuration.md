@@ -43,6 +43,7 @@ flowchart TD
 | `DSH_SESSION_DIR` | 会话目录 | `<数据根>/assistant/sessions` |
 | `DSH_ENV_PREFIX` | 这一进程的变量前缀 | `DSH_` |
 | `DSH_MAX_STEPS` | 一轮最多几次模型请求 | `40` |
+| `DSH_SHELL` | 命令执行器**优先尝试**的那个 shell（名字或绝对路径）；不在 `capabilities.process.execute` 里照样失败 | 空（按平台推导） |
 | `DSH_COMMAND_TIMEOUT_MS` | `bash` 超时 | `300000` |
 | `DSH_MAX_OUTPUT_LINES` | 工具输出最多保留几行 | `400` |
 | `DSH_MAX_LINE_LENGTH` | 单行最多保留几个字符 | `2000` |
@@ -55,6 +56,39 @@ flowchart TD
 | `DSH_API_KEY` | 默认前缀下的 key；换成别的前缀它就变成 `<前缀>API_KEY`，不再是这个名字 | — |
 
 数字项解析失败（`abc`、空串）就退回默认，不报错。
+## 命令执行器用哪个 shell
+
+命令走哪个 shell **不是**代码决定的，是 `nsh.json` 的 `capabilities.process.execute` 决定的：
+名字不在这张清单里，`process.spawn` 在任何子进程启动之前就拒绝。所以 `src/tools/exec.ts`
+不写死某一个平台路径，而是维护一条候选链，用第一个能真正启动的：
+
+| 平台 | 顺序 |
+|---|---|
+| Windows | `DSH_SHELL` → `%ProgramFiles%\Git\bin\bash.exe` → `%LOCALAPPDATA%\Programs\Git\bin\bash.exe` → `bash`（PATH 里那个，通常是 WSL） |
+| POSIX | `DSH_SHELL` → `/bin/bash` → `bash` → `sh` |
+
+Windows 上这个顺序是量出来的：PATH 里的 `bash` 会解析到 `%SystemRoot%\System32\bash.exe`（WSL），
+它回给你 `/mnt/c/...` 这类路径——不是文件工具认的那棵树——而且启动花了 6.5 秒；
+Git for Windows 的 bash 回 `/c/...` / `/d/...`，能直接映回盘符，启动 0.6 秒。所以「能从环境
+证明存在的 Git bash」排在前面，WSL 只作兜底。路径来自 `%ProgramFiles%` / `%LOCALAPPDATA%`，
+不是某台机器的字面量。
+
+一个都起不来时，错误文本直接点名要改的地方（`nsh.json` 的 `capabilities.process.execute`）
+和 `DSH_SHELL`，而不是把一串尝试失败丢给模型。不想动权限清单的话，`pwsh` 工具根本不需要 shell。
+
+### 被我们停掉的命令不是「退出码 1」
+
+实测 nsh 0.8.1：`process.spawn` 只有 `stdout` / `stderr` / `exit` 三种事件（没有 `close`、
+没有 `error`）；主动 `kill()` 结算成 `{ code: 1, signal: null }`；超时结算成
+`{ code: 1, signal: null, error: "process timed out", errorCode: "ETIMEDOUT" }`。
+Windows 没有信号号，所以「是谁结束的」无法从退出状态反推——执行器只能记住自己调过 `kill()`，
+并在结算时把 `code` 归一成 `null`，另用 `timedOut` / `aborted` 两个事实字段说明原因。
+
+`bash` 工具据此渲染：被停掉的命令写 `exit code: signal`（沿用 bash 一直以来的措辞），
+后面再跟 `[timed out after Nms]` 或 `[stopped: interrupted before the command exited]`；
+只有命令自己结束时才写它真实的退出码。`spawn` 的 `cwd` 必须是绝对路径且在
+`capabilities.fs.write` 根内，所以执行器在 spawn 之前先把 `cwd` 绝对化。
+
 
 `.env.example` 是这张表的可复制版本。
 
