@@ -6,6 +6,7 @@ import { edit } from "./edit";
 import { glob } from "./glob";
 import { grep } from "./grep";
 import { ls } from "./ls";
+import { pwsh } from "./pwsh";
 import { read } from "./read";
 import { skill } from "./skill";
 import { webSearch } from "./web";
@@ -13,7 +14,7 @@ import { write } from "./write";
 import type { Tool, ToolContext } from "./types";
 
 /** Fixed at build time: no plugins, no discovery. A host appends its own tools. */
-export const codingTools: Tool[] = [bash, read, write, edit, ls, grep, glob, skill, webSearch];
+export const codingTools: Tool[] = [bash, pwsh, read, write, edit, ls, grep, glob, skill, webSearch];
 
 /** The registry of the app itself: what an `Agent` offers when none is injected. */
 export const tools: Tool[] = codingTools;

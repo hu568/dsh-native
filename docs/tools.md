@@ -16,7 +16,8 @@ export interface Tool {
 export interface ToolContext {
   cwd: string;          // 相对路径的基准
   fs?: FsLike;          // 注入的文件系统，缺省 realFs
-  exec?: Exec;          // 注入的命令执行器，缺省 processExec
+  exec?: Exec;          // 注入的 shell 执行器，缺省 processExec
+  pwsh?: PwshExec;      // 注入的 PowerShell 执行器，缺省 processPwsh
   signal?: AbortSignal; // 用户中断
 }
 ```
@@ -27,7 +28,7 @@ export interface ToolContext {
 
 ```ts
 // src/tools/index.ts
-export const codingTools: Tool[] = [bash, read, write, edit, ls, grep, glob, skill, webSearch];
+export const codingTools: Tool[] = [bash, pwsh, read, write, edit, ls, grep, glob, skill, webSearch];
 ```
 
 这张数组就是全部工具集，构建期写死。宿主可以在它后面追加自己的：
@@ -51,6 +52,7 @@ const agent = new Agent(system, cwd, { tools: [...codingTools, myTool] });
 flowchart TB
     subgraph REG["codingTools（构建期数组）"]
         bash["bash<br/>跑命令，返回退出码 + 输出"]
+        pwsh["pwsh<br/>跑 PowerShell，同一形状"]
         read["read<br/>按行读，带行号"]
         write["write<br/>整文件覆盖"]
         edit["edit<br/>精确替换"]
@@ -61,13 +63,16 @@ flowchart TB
         web["web_search<br/>外部搜索"]
     end
     subgraph IO["依赖的注入点"]
-        exec["ctx.exec<br/>/bin/bash -lc"]
+        exec["ctx.exec<br/>第一个能启动的 shell"]
+        pwshexec["ctx.pwsh<br/>pwsh -Command"]
         fs["ctx.fs<br/>FsLike 8 个方法"]
         net["Transport<br/>fetch"]
         cfg["config<br/>超时 / 行数 / 路径"]
     end
     bash --> exec
     bash --> cfg
+    pwsh --> pwshexec
+    pwsh --> cfg
     read --> fs
     read --> cfg
     write --> fs
@@ -87,7 +92,9 @@ flowchart TB
 { "command": "npm test" }
 ```
 
-用 `/bin/bash -lc <command>` 在 `ctx.cwd` 下跑，超时 `DSH_COMMAND_TIMEOUT_MS`（默认 300s）。输出是 stdout 与 stderr 合并，按 `DSH_MAX_OUTPUT_LINES`（400 行）和 `DSH_MAX_LINE_LENGTH`（2000 字符/行）裁剪，保留前 N 行。
+用 `-lc <command>` 在 `ctx.cwd` 下跑，超时 `DSH_COMMAND_TIMEOUT_MS`（默认 300s）。**用哪个 shell 由宿主决定**：候选来自 `DSH_SHELL`、Git for Windows 的安装位置（由 `%ProgramFiles%` / `%LOCALAPPDATA%` 推导，不写死某台机器的路径）、`/bin/bash`、`bash`、`sh`，取第一个真正能启动的并记住它；一个都没授权时，错误文本直接指向 `nsh.json` 的 `capabilities.process.execute`。Windows 上通常没有 bash，那种情况下用 `pwsh` 工具。
+
+输出是 stdout 与 stderr 合并，按 `DSH_MAX_OUTPUT_LINES`（400 行）和 `DSH_MAX_LINE_LENGTH`（2000 字符/行）裁剪，保留前 N 行。
 
 返回形状：
 
@@ -96,7 +103,83 @@ exit code: 0
 <输出，或 "(no output)">
 ```
 
-`code` 为 `null`（被信号杀掉）时显示 `exit code: signal`。启动失败（比如没有 `/bin/bash`）抛错，由循环变成 `Error:`。
+被我们停掉的命令显示 `exit code: signal`，并在其后追加 `[timed out after Nms]` 或 `[stopped: interrupted before the command exited]`。这个判定不看退出码：Windows 把强杀报成退出码 1、没有信号，和命令自己 `exit 1` 长得一样，所以靠执行器实测的 `timedOut` / `aborted` 区分。启动失败（一个 shell 都起不来）抛错，由循环变成 `Error:`。
+
+## pwsh
+
+```json
+{ "command": "Get-ChildItem", "workdir": "src", "timeoutMs": 60000 }
+```
+
+与 bash 是同一件事，换了一门语言：每次调用都是全新的 `pwsh -NoLogo -NoProfile -NonInteractive -Command <command>`，命令字符串作为单个 argv 元素交给 PowerShell 自己解析，没有中间的 shell 引号层，`C:\...` 原样通过。命令之间的状态（变量、当前目录、模块）不残留；要换目录请给 `workdir`。
+
+返回形状与 bash 相同，第一行永远是退出码：
+
+```
+exit code: 0
+<stdout，或 "(no output)">
+```
+
+stderr 非空时以 `[stderr]` 分段接在 stdout 之后，不合并成一段——模型要能分清哪句是输出、哪句是报错。
+
+### 选哪个 PowerShell
+
+Windows 上的可执行文件是运行时问题，不是常量：机器上可能只有 PowerShell 7、只有 Microsoft Store 版，或只有 Windows PowerShell 5.1。候选顺序（`candidatePwshPaths`，环境变量的纯函数）：
+
+1. 显式配置的路径（给定时它就是全部，不再往下试）
+2. `%ProgramFiles%\PowerShell\7\pwsh.exe`
+3. `%PATH%` 里每个目录下的 `pwsh.exe`
+4. `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`（5.1 兜底）
+
+```mermaid
+flowchart TD
+    A["candidatePwshPaths(env)<br/>显式配置，或 7 → PATH → 5.1"] --> B["按顺序取下一个候选"]
+    B --> C["spawn -NoLogo -NoProfile -NonInteractive -Command"]
+    C --> D{"启动抛错?"}
+    D -->|是| E{"还有候选?"}
+    D -->|否| F{"退出且零输出?"}
+    F -->|是| E
+    F -->|否| OK["记住它，后续调用直接用它"]
+    E -->|有| B
+    E -->|没有| X["抛错：没有可用的 PowerShell"]
+```
+
+第二条判定是实测来的：Microsoft Store 装法给的是一个 App Execution Alias，文件探测得到、`CreateProcess` 起不来（os error 1920），所以 `resolve.ts` 里「lstat 成功就当能用」在 nsh 下不够。**能启动才算数**，第一个真正跑起来的候选被记住，与 `exec.ts` 的 `chosen` 同一思路。
+
+nsh 只接受绝对路径的 `cwd`，所以执行器先拒绝相对路径，免得引擎的「没有权限」和候选顺延混在一起。
+
+### 超时与中断
+
+Windows 报不出「被信号杀掉」：我们 kill 掉的进程以 **退出码 1、`signal: null`** 结束，和命令自己 `exit 1` 长得一模一样。引擎还会在超时时直接 reject，`err.code = "ETIMEDOUT"`。
+
+所以判定不靠退出码，靠我们自己实测的事实（`PwshResult` 的 `timedOut` / `aborted`）：
+
+| 情形 | 第一行 | 追加标记 |
+|---|---|---|
+| 命令自己结束 | `exit code: <真实退出码>` | 无 |
+| 到点被杀 | `exit code: signal` | `[timed out after Nms]` |
+| 用户中断 | `exit code: signal` | `[stopped: interrupted before the command exited]` |
+
+中断时**不抛错**，返回带标记的结果行——与 bash 一致（两者都靠 `timedOut` / `aborted` 判定，`tests/abort.test.ts` 与 `tests/bash.test.ts` 钉的是「被停掉」这件事，而不是某个平台的退出码），模型至少还能看到命令已经打印出来的部分。启动失败（一个候选都起不来）才抛，由循环变成 `Error:`。
+
+### 输出编码
+
+每条命令前面都拼一次 UTF-8 固定：
+
+```powershell
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false); 
+```
+
+引擎按 UTF-8 解码字节，而 Windows PowerShell 5.1 默认写控制台/OEM 代码页，中文输出不加这句就是乱码（`tests/pwsh.test.ts` 钉住 argv 里带着它）。preamble 用 `; ` 串在第 1 行，PowerShell 报错的行号才不会偏移；同一条文本不会被拼第二次。
+
+面向模型的环境也在这里给（`NO_COLOR=1`、`PAGER=cat`、`GIT_PAGER=cat`）：nsh 的 `spawn` 不接受 `env`，所以在会话里赋值，效果对命令自己启动的子进程一样。没有 `TERM=dumb`——那是 POSIX 概念，pwsh 不读。
+
+### 已知限制
+
+- 命令以 harness 进程自身的权限运行，本执行器不做隔离；权限只在 `nsh.json` 的 `capabilities` 一处。
+- 没有持久 shell 或 PTY：每次调用都是一棵新进程树。
+- `param(...)`、`#requires`、`using` 必须位于脚本最顶部，所以以它们开头的命令在 preamble 下跑不了——`param(...)` 请包进 `& { … }`。
+- 5.1 下的非 ASCII **stdin** 可能被错误解码：preamble 只固定输出编码。
 
 ## read
 
@@ -259,9 +342,9 @@ flowchart TD
 
 两套裁剪，用途不同。
 
-### 按配置裁剪（bash / read / grep）
+### 按配置裁剪（bash / pwsh / read / grep）
 
-`clipLines(text, config.maxLineLength)` 逐行截断，加 ` [truncated]`。`bash` 再按 `config.maxOutputLines` 保留前 N 行。
+`clipLines(text, config.maxLineLength)` 逐行截断，加 ` [truncated]`。`bash` 与 `pwsh` 再按 `config.maxOutputLines` 保留前 N 行。
 
 ### 按固定预算裁剪（ls / clip.ts）
 
