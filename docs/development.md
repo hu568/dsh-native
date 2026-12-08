@@ -39,16 +39,66 @@ nsh test --target tui tests/e2e.test.tsx      # 4. 真模型端到端（要真 k
 |---|---|
 | `nsh check` | 通过 |
 | `npm run test:unit` | 71 / 71 |
-| `nsh test tests` | 256 / 256 |
+| `nsh test tests` | 见下方「测试基线」 |
 
-默认只扫描本项目的 `tests/`，不会混入 `TMP/` 等目录里的用例。`tests/App.tsx` 复用根入口，`tests/nsh.json` 链接根权限清单，配置仍只有一份。
+默认只扫描本项目的 `tests/`，不会混入 `TMP/` 等目录里的用例。`tests/App.tsx` 复用根入口。
+
+### `tests/nsh.json` 为什么是一份真实文件
+
+`tests/` 下这份 `nsh.json` **必须**是和根 `nsh.json` 同步的真实 JSON 文件。
+
+一开始它是指向 `../nsh.json` 的符号链接，POSIX 上没问题，但 Windows 默认关掉符号链接支持（`core.symlinks=false`），检出来的只是 11 字节的文本文件 `../nsh.json`，`nsh test` 直接报：
+
+```text
+error nsh.json is not JSON: expected value at line 1 column 1
+```
+
+而这个文件不能简单删掉。它的作用是给 **测试里 `open()` 打开的那个应用**授权：`nsh test` 的外壳进程会向上找到仓库根的 `nsh.json`，但被 `open()` 打开的应用只认离测试文件最近的那份 manifest。删掉 `tests/nsh.json` 后，外壳照跑，应用侧却没有任何能力：
+
+```text
+filesystem read of `D:\CODE\dsh-native\package.json` is not granted by capabilities.fs.read
+```
+
+所以它是一份**手写镜像**：`capabilities` 与根 `nsh.json` 逐字段一致。**改权限必须两处一起改**，这是这份文件唯一的维护成本。现在是 34 条 `network.hosts`、`fs.read` / `fs.write` 各 3 个根、9 条 `process.execute`、7 条 `process.env`。
+
+两边是否还对得上，一条命令就能查：
+
+```sh
+node -e "const a=require('./nsh.json'),b=require('./tests/nsh.json');if(JSON.stringify(a.capabilities)!==JSON.stringify(b.capabilities)){console.error('tests/nsh.json 的 capabilities 与根 nsh.json 不一致');process.exit(1)}console.log('capabilities 一致')"
+```
+
+两个容易踩的点：
+
+- `fs` 的根必须是绝对路径，没有「当前目录」占位符。`${pluginDir}` 在 `nsh test` 下解析到用户 home（**不是**仓库目录），`${appDir}` 不是合法占位符（会被忽略并警告），相对的 `.` / `..` 不授予任何权限。因此这里写的是本机绝对路径 `D:\CODE\dsh-native`，**换机器要改**。
+- `network.hosts` 必须镜像过去。缺了它，`fetch` 在能力检查阶段就被拒绝，网络打桩的用例会假失败。
+
+### 测试基线
+
+三个数分开看，不要混：
+
+| 命令 | 结果 |
+|---|---|
+| `nsh check` | 通过 |
+| `npm run test:unit` | 71 / 71 |
+| `nsh test tests` | 326 / 326 |
+
+Windows 与 POSIX 现在都跑这一份基线。两边的差异都收在下面几处，不再有「某个平台少跑几条」的说法：
+
+| 差异 | 收在哪里 |
+|---|---|
+| 路径分隔符与盘根 | `src/fs.ts` 的 `cleanPath` 把 `\` 折成 `/`，`parentOf` 以「父不再变化」为终止条件（`/` 与 `D:/` 都收敛） |
+| 哪个 shell 能跑 | `src/tools/exec.ts` 从环境推导候选，取第一个真正启动的；`DSH_SHELL` 可覆盖 |
+| 命令怎么算结束 | Windows 把强杀报成退出码 1、无信号，所以「被停掉」靠实测的 `timedOut` / `aborted` 判定，不看退出码 |
+| 应用目录 | `src/paths.ts` 把 `/` 与盘根都当成「没有自己的目录」，交回下一级回落 |
+
+跑之前先确认 `npm run test:unit` 与 `nsh check` 是通过的，那两条不依赖引擎、结论最稳。
 
 ## 测试怎么组织的
 
 ```
 tests/
   App.tsx                nsh test tests 的应用入口，复用根 App.tsx
-  nsh.json               根权限清单的符号链接
+  nsh.json               根权限清单的镜像（真实 JSON，见上）
   unit/*.test.mjs        纯 Node，node:test，跑内核
   *.test.ts              nsh test，逻辑 + 工具 + 界面 + 网络打桩
   *.test.tsx             nsh test 的界面用例
@@ -87,6 +137,14 @@ flowchart TD
 ```
 
 `tests/fs.test.ts` 的 `has the same eight methods` 钉住接口宽度：加第 9 个方法要同步改内存实现，这是有意的摩擦。
+
+内存树的键要用**平台无关的绝对路径**造，别写字面 `"/work"`。原因：工具层用 `node:path` 解析相对路径，Windows 上 `/work` 会变成 `D:\work`，和种子里那个 `/work` 不是同一个键，用例就会莫名其妙地「找不到文件」。写法是拿 `resolve(...)` 造一个基路径，再用 `"/"` 拼子路径（内存 fs 按 `/` 归一）：
+
+```ts
+const WORK = resolve("/work");
+const fs = createMemoryFs({ [WORK + "/lines.txt"]: "one\ntwo\n" });
+await read.run({ path: WORK + "/lines.txt" }, { cwd: WORK, fs });
+```
 
 ### 网络怎么打桩
 

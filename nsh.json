@@ -42,7 +42,39 @@
         "*.commandcode.ai"
       ]
     },
-    "fs": { "read": ["${homeDir}"], "write": ["${homeDir}"] },
-    "process": { "execute": ["/bin/bash"] }
+    "fs": {
+      "read": [
+        "D:\\CODE\\dsh-native",
+        "${homeDir}",
+        "${pluginDir}"
+      ],
+      "write": [
+        "D:\\CODE\\dsh-native",
+        "${homeDir}",
+        "${pluginDir}"
+      ]
+    },
+    "process": {
+      "execute": [
+        "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        "pwsh.exe",
+        "pwsh",
+        "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "powershell.exe",
+        "powershell",
+        "/bin/bash",
+        "bash",
+        "C:\\Program Files\\Git\\bin\\bash.exe"
+      ],
+      "env": [
+        "ProgramFiles",
+        "SystemRoot",
+        "PATH",
+        "USERPROFILE",
+        "LOCALAPPDATA",
+        "TEMP",
+        "TMP"
+      ]
+    }
   }
 }

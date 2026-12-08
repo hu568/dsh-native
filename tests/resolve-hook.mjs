@@ -7,6 +7,7 @@
  */
 
 import { register } from "node:module";
-import { pathToFileURL } from "node:url";
 
-register(pathToFileURL(import.meta.filename).href + "/../resolve-plugin.mjs");
+// 用 URL 相对解析，而不是给文件名拼 "/../"：后者在 Windows 上多绕一层，
+// 读起来也像是假设路径分隔符是 "/"。
+register(new URL("./resolve-plugin.mjs", import.meta.url).href);
