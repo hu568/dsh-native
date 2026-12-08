@@ -1,5 +1,6 @@
 import { describe, expect, test } from "nsh/test";
-import { createMemoryFs } from "../src/fs";
+import { resolve } from "path";
+import { cleanPath, createMemoryFs } from "../src/fs";
 import { catalogText, discoverSkills, findSkill, parseFrontmatter, repoRoot, skillCatalogLine } from "../src/skills";
 import { codingTools } from "../src/tools";
 import { skill } from "../src/tools/skill";
@@ -13,14 +14,26 @@ function skillFile(fields: { name?: string; description?: string }, body = "Body
   return lines.join("\n");
 }
 
+/**
+ * The repository and the working directory the memory-tree cases use, in the
+ * spelling the file system itself normalizes to (see `cleanPath`): absolute on
+ * every platform, and joined with "/".
+ *
+ * Both halves matter. A bare "/repo" would reach the disk's own root on Windows
+ * rather than this tree, and a `resolve`d "D:\\repo\\work" is a different string
+ * from the "D:/repo/work" the normalized keys carry, so the two would never meet.
+ */
+const REPO = cleanPath(resolve("/repo"));
+const WORK = REPO + "/work";
+
 /** A tree with a repository and a working directory inside it. */
 function tree(): ReturnType<typeof createMemoryFs> {
   return createMemoryFs({
-    "/repo/.git/HEAD": "ref: refs/heads/main\n",
-    "/repo/.agents/skills/repo-only/SKILL.md": skillFile({ name: "repo-only", description: "Declared at the repository root." }),
-    "/repo/.agents/skills/shared/SKILL.md": skillFile({ name: "shared", description: "The far copy." }, "From the repo."),
-    "/repo/work/.agents/skills/shared/SKILL.md": skillFile({ name: "shared", description: "The near copy." }, "From the work dir."),
-    "/repo/work/.agents/skills/tidy/SKILL.md": skillFile(
+    [REPO + "/.git/HEAD"]: "ref: refs/heads/main\n",
+    [REPO + "/.agents/skills/repo-only/SKILL.md"]: skillFile({ name: "repo-only", description: "Declared at the repository root." }),
+    [REPO + "/.agents/skills/shared/SKILL.md"]: skillFile({ name: "shared", description: "The far copy." }, "From the repo."),
+    [WORK + "/.agents/skills/shared/SKILL.md"]: skillFile({ name: "shared", description: "The near copy." }, "From the work dir."),
+    [WORK + "/.agents/skills/tidy/SKILL.md"]: skillFile(
       { name: "tidy", description: "Keeps the work dir clean." },
       "# Tidy\n\nRun ./scripts/tidy.sh.",
     ),
@@ -74,7 +87,7 @@ describe("skill frontmatter", () => {
 describe("skill discovery", () => {
   test("lists the skills of the working directory and the repository", async () => {
     const fs = tree();
-    const found = await discoverSkills({ fs, workdir: "/repo/work", homeDir: "" });
+    const found = await discoverSkills({ fs, workdir: WORK, homeDir: "" });
     expect(found.map((entry) => entry.name)).toEqual(["repo-only", "shared", "tidy"]);
     expect(found.find((entry) => entry.name === "repo-only")?.source).toBe("repo");
     expect(found.find((entry) => entry.name === "tidy")?.source).toBe("workdir");
@@ -82,8 +95,8 @@ describe("skill discovery", () => {
 
   test("a duplicate name resolves to the nearest copy", async () => {
     const fs = tree();
-    const found = await findSkill("shared", { fs, workdir: "/repo/work", homeDir: "" });
-    expect(found?.dir).toBe("/repo/work/.agents/skills/shared");
+    const found = await findSkill("shared", { fs, workdir: WORK, homeDir: "" });
+    expect(found?.dir).toBe(WORK + "/.agents/skills/shared");
     expect(found?.source).toBe("workdir");
   });
 
@@ -115,21 +128,22 @@ describe("skill discovery", () => {
 
   test("the repository root is the first directory above the workdir holding .git", async () => {
     const fs = tree();
-    expect(await repoRoot(fs, "/repo/work")).toBe("/repo");
-    expect(await repoRoot(fs, "/elsewhere")).toBe("");
+    expect(await repoRoot(fs, WORK)).toBe(REPO);
+    expect(await repoRoot(fs, resolve("/elsewhere"))).toBe("");
   });
 
   test("the user root is searched last, and an unreadable home is not an error", async () => {
+    const home = resolve("/home/me");
     const fs = createMemoryFs({
-      "/home/me/.agents/skills/personal/SKILL.md": skillFile({ name: "personal", description: "A user-level skill." }),
-      "/repo/.git/HEAD": "x",
-      "/repo/work/.agents/skills/shared/SKILL.md": skillFile({ name: "shared", description: "The near copy." }),
+      [home + "/.agents/skills/personal/SKILL.md"]: skillFile({ name: "personal", description: "A user-level skill." }),
+      [REPO + "/.git/HEAD"]: "x",
+      [WORK + "/.agents/skills/shared/SKILL.md"]: skillFile({ name: "shared", description: "The near copy." }),
     });
-    const found = await discoverSkills({ fs, workdir: "/repo/work", homeDir: "/home/me" });
+    const found = await discoverSkills({ fs, workdir: WORK, homeDir: home });
     expect(found.map((entry) => entry.name)).toEqual(["personal", "shared"]);
     expect(found.find((entry) => entry.name === "shared")?.description).toBe("The near copy.");
     // No home: the same question, one less root.
-    const without = await discoverSkills({ fs, workdir: "/repo/work", homeDir: "" });
+    const without = await discoverSkills({ fs, workdir: WORK, homeDir: "" });
     expect(without.map((entry) => entry.name)).toEqual(["shared"]);
   });
 });
@@ -142,9 +156,9 @@ describe("skill tool", () => {
 
   test("returns the body, headed by the skill's directory", async () => {
     const fs = tree();
-    const text = await skill.run({ name: "tidy" }, { cwd: "/repo/work", fs });
-    expect(text).toContain("Directory: /repo/work/.agents/skills/tidy");
-    expect(text).toContain("Skill file: /repo/work/.agents/skills/tidy/SKILL.md");
+    const text = await skill.run({ name: "tidy" }, { cwd: WORK, fs });
+    expect(text).toContain("Directory: " + WORK + "/.agents/skills/tidy");
+    expect(text).toContain("Skill file: " + WORK + "/.agents/skills/tidy/SKILL.md");
     expect(text).toContain("# Tidy");
     expect(text).toContain("./scripts/tidy.sh");
     // The frontmatter itself is not part of the instructions.
@@ -153,12 +167,12 @@ describe("skill tool", () => {
 
   test("returns the near copy when two skills share a name", async () => {
     const fs = tree();
-    expect(await skill.run({ name: "shared" }, { cwd: "/repo/work", fs })).toContain("From the work dir.");
+    expect(await skill.run({ name: "shared" }, { cwd: WORK, fs })).toContain("From the work dir.");
   });
 
   test("an unknown name lists what is available instead of throwing", async () => {
     const fs = tree();
-    const text = await skill.run({ name: "nope" }, { cwd: "/repo/work", fs });
+    const text = await skill.run({ name: "nope" }, { cwd: WORK, fs });
     expect(text.startsWith("No skill named nope. Available: "));
     expect(text).toContain("tidy");
     expect(text).toContain("repo-only");
@@ -185,10 +199,11 @@ describe("skill tool", () => {
   });
 
   // The default fs is the real one: a directory that is not there is still an answer, not a throw.
+  // What the answer lists depends on the machine (a granted home directory brings
+  // the user's own skills), so the assertion is on the shape, not on "(none)".
   test("falls back to the real fs without throwing on a missing tree", async () => {
     expect(await discoverSkills({ workdir: "/definitely/not/here", homeDir: "" })).toEqual([]);
-    expect(await skill.run({ name: "nope" }, { cwd: "/definitely/not/here" })).toBe(
-      "No skill named nope. Available: (none)",
-    );
+    const text = await skill.run({ name: "nope" }, { cwd: "/definitely/not/here" });
+    expect(text.startsWith("No skill named nope. Available: ")).toBe(true);
   });
 });
